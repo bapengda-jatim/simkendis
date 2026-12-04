@@ -1049,7 +1049,10 @@ service cloud.firestore {
     }
 
     function withinDocSizeLimit() {
-      return request.resource.size < 850000;
+      return request.resource.data is map
+        && (!('attachmentUrl' in request.resource.data)
+            || !(request.resource.data.attachmentUrl is string)
+            || request.resource.data.attachmentUrl.size() < 750000);
     }
 
     // Koleksi publik untuk Portal Cek Ketersediaan Armada
@@ -3236,9 +3239,16 @@ self.addEventListener('fetch', (event) => {
       }
     }
 
+    let lastToastKey = '';
+    let lastToastAt = 0;
     function showToast(message, type = 'info') {
       const container = document.getElementById('toast-container');
       if (!container) return;
+      const now = Date.now();
+      const key = `${type}:${message}`;
+      if (key === lastToastKey && now - lastToastAt < 1800) return;
+      lastToastKey = key;
+      lastToastAt = now;
       const colors = {
         success: 'bg-emerald-600 text-white border-emerald-500',
         error: 'bg-red-600 text-white border-red-500',
