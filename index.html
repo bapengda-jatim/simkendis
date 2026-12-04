@@ -5511,7 +5511,7 @@ self.addEventListener('fetch', (event) => {
             ${linkedFuels.length === 0 ? `<p class="text-xs text-slate-400 italic">Belum ada catatan bahan bakar untuk perjalanan ini.</p>` : `
               <div class="space-y-2">
                 ${linkedFuels.map(f => {
-                  const canManageFuel = isAdmin || (state.user && f.driverId === state.user.id);
+                  const canManageFuel = isAdmin || canUserManageFuel(f);
                   return `
                     <div class="p-2.5 rounded-xl bg-blue-50/50 border border-blue-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div>
@@ -5830,8 +5830,31 @@ self.addEventListener('fetch', (event) => {
       `;
     }
 
+    function getDriverFuels(userId) {
+      if (!userId) return [];
+      const myResIds = new Set(
+        (state.data.reservations || [])
+          .filter(r => r.driverId === userId)
+          .map(r => r.id)
+      );
+      return (state.data.fuels || []).filter(f =>
+        f.driverId === userId || (f.reservationId && myResIds.has(f.reservationId))
+      );
+    }
+
+    function canUserManageFuel(fuel) {
+      if (!state.user || !fuel) return false;
+      if (state.user.role === 'admin') return true;
+      if (fuel.driverId === state.user.id) return true;
+      if (fuel.reservationId) {
+        const res = (state.data.reservations || []).find(r => r.id === fuel.reservationId);
+        if (res && res.driverId === state.user.id) return true;
+      }
+      return false;
+    }
+
     function renderFuelTable(isAdmin) {
-      const list = isAdmin ? state.data.fuels : state.data.fuels.filter(f => f.driverId === state.user.id);
+      const list = isAdmin ? state.data.fuels : getDriverFuels(state.user.id);
       return `
         <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
           <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -5841,7 +5864,7 @@ self.addEventListener('fetch', (event) => {
 
           <div class="divide-y divide-blue-50 md:hidden">
             ${list.length === 0 ? `<p class="p-6 text-center text-xs text-slate-400">Belum ada data bahan bakar.</p>` : list.map(f => {
-              const canManage = isAdmin || (state.user && f.driverId === state.user.id);
+              const canManage = isAdmin || canUserManageFuel(f);
               return `
                 <div class="p-4 space-y-2">
                   <div class="flex items-start justify-between gap-2">
@@ -5880,7 +5903,7 @@ self.addEventListener('fetch', (event) => {
               </thead>
               <tbody class="divide-y divide-blue-50">
                 ${list.length === 0 ? `<tr><td colspan="5" class="px-5 py-8 text-center text-slate-400">Belum ada data bahan bakar.</td></tr>` : list.map(f => {
-                  const canManage = isAdmin || (state.user && f.driverId === state.user.id);
+                  const canManage = isAdmin || canUserManageFuel(f);
                   return `
                     <tr class="hover:bg-blue-50/40">
                       <td class="px-5 py-3.5"><p class="font-bold text-blue-950">${escapeHtml(getCarLabel(f.carId))}</p><p class="text-xs text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km</p></td>
@@ -5914,7 +5937,14 @@ self.addEventListener('fetch', (event) => {
         odometer: '',
         station: ''
       };
+      const linkedRes = (presetResId || f.reservationId)
+        ? (state.data.reservations || []).find(r => r.id === (presetResId || f.reservationId))
+        : null;
+      const defaultDriverId = f.driverId || linkedRes?.driverId || state.user.id;
+      const isAdmin = state.user && state.user.role === 'admin';
       const isLockedCar = Boolean(presetCarId);
+      const driverOptions = (state.data.users || []).filter(u => u.role === 'driver' || u.id === defaultDriverId);
+
       openModal(id ? 'Edit History Bahan Bakar' : 'Tambah History Bahan Bakar', `
         <form onsubmit="saveFuelForm(event, '${id || ''}', '${f.reservationId || ''}', '${f.carId || ''}')" class="space-y-4">
           ${presetResId ? `<div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 font-semibold">Tercatat untuk Penugasan: <span class="font-mono">${escapeHtml(presetResId)}</span> (${escapeHtml(getCarLabel(presetCarId))})</div>` : ''}
@@ -5925,6 +5955,14 @@ self.addEventListener('fetch', (event) => {
                 ${state.data.cars.length === 0 ? `<option value="">-- Belum ada data kendaraan --</option>` : state.data.cars.map(c => `<option value="${c.id}" ${f.carId === c.id ? 'selected' : ''}>${escapeHtml(c.plate)} - ${escapeHtml(c.brand)} ${escapeHtml(c.model)}</option>`).join('')}
               </select>
             </div>
+            ${isAdmin ? `
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-bold text-blue-950 mb-1">Driver / Penginput BBM</label>
+                <select id="f-f-driver" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+                  ${driverOptions.map(u => `<option value="${u.id}" ${defaultDriverId === u.id ? 'selected' : ''}>${escapeHtml(u.name)} (${u.role})</option>`).join('')}
+                </select>
+              </div>
+            ` : ''}
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Tanggal Isi</label><input id="f-f-date" type="date" required value="${f.date}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Jumlah Liter</label><input id="f-f-liters" type="number" step="0.1" required value="${f.liters}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Total Biaya (Rp)</label><input id="f-f-cost" type="number" required value="${f.cost}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
@@ -5951,12 +5989,15 @@ self.addEventListener('fetch', (event) => {
           showToast('Pilih kendaraan terlebih dahulu.', 'error');
           return;
         }
+        const resId = reservationId || existing.reservationId || '';
+        const linkedRes = resId ? (state.data.reservations || []).find(r => r.id === resId) : null;
+        const selectedDriverId = document.getElementById('f-f-driver')?.value;
         const record = {
           ...existing,
           id: id || '',
           carId,
-          driverId: existing.driverId || state.user.id,
-          reservationId: reservationId || existing.reservationId || '',
+          driverId: selectedDriverId || existing.driverId || linkedRes?.driverId || state.user.id,
+          reservationId: resId,
           date: document.getElementById('f-f-date').value,
           liters: Number(document.getElementById('f-f-liters').value),
           cost: Number(document.getElementById('f-f-cost').value),
@@ -6168,7 +6209,7 @@ self.addEventListener('fetch', (event) => {
         attachHtml = `<div class="p-3 rounded-xl bg-blue-50 text-blue-800 text-xs font-semibold">📎 ${escapeHtml(item.attachmentName)}</div>`;
       }
 
-      const canManageItem = (state.user && state.user.role === 'admin') || (entity === 'Fuels' && state.user && item.driverId === state.user.id);
+      const canManageItem = (state.user && state.user.role === 'admin') || (entity === 'Fuels' && canUserManageFuel(item));
       const editFn = entity === 'Taxes' ? `openTaxForm('${item.id}')` : entity === 'Fuels' ? `openFuelForm('${item.id}')` : `openServiceForm('${item.id}')`;
       const deleteLabel = entity === 'Taxes' ? 'history pajak' : entity === 'Fuels' ? 'history BBM' : 'history service';
 
@@ -7163,7 +7204,7 @@ self.addEventListener('fetch', (event) => {
           <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
             <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 class="text-sm font-extrabold text-blue-950">History Pengisian BBM Saya (${state.data.fuels.filter(f => f.driverId === state.user.id).length})</h3>
+                <h3 class="text-sm font-extrabold text-blue-950">History Pengisian BBM Saya (${getDriverFuels(state.user.id).length})</h3>
                 <p class="text-xs text-slate-500">Tambah, unggah bukti struk/PDF (maks. 2 MB), edit, atau hapus catatan BBM Anda.</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
@@ -7172,7 +7213,7 @@ self.addEventListener('fetch', (event) => {
               </div>
             </div>
             ${(() => {
-              const myFuels = state.data.fuels.filter(f => f.driverId === state.user.id).slice(0, 5);
+              const myFuels = getDriverFuels(state.user.id).slice(0, 5);
               if (myFuels.length === 0) {
                 return `<p class="p-6 text-center text-xs text-slate-400">Belum ada catatan pengisian BBM. Klik <strong>+ Tambah BBM</strong> untuk mulai mencatat.</p>`;
               }
