@@ -531,11 +531,11 @@
     function checkDocByteSize(dataObj) {
       const jsonStr = JSON.stringify(dataObj);
       const byteSize = new Blob([jsonStr]).size;
-      if (byteSize >= 820000) {
+      if (byteSize >= 760000) {
         return {
           ok: false,
           size: byteSize,
-          message: `Ukuran data (${Math.round(byteSize / 1024)} KB) melebihi batas 820 KB Firestore. Gunakan Google Drive untuk menyimpan lampiran besar atau perkecil gambar.`
+          message: `Ukuran data (${Math.round(byteSize / 1024)} KB) mendekati/melebihi batas 850 KB Firestore. Gunakan Google Drive untuk menyimpan lampiran besar atau perkecil gambar.`
         };
       }
       return { ok: true, size: byteSize, parsed: JSON.parse(jsonStr) };
@@ -3097,8 +3097,8 @@ self.addEventListener('fetch', (event) => {
         const reader = new FileReader();
         reader.onload = () => {
           const rawDataUrl = String(reader.result || '');
-          const maxBase64Chars = forGoogleDrive ? 3500000 : 620000;
-          if (file.type.startsWith('image/') && (rawDataUrl.length > maxBase64Chars || file.size > (forGoogleDrive ? 1500 * 1024 : 350 * 1024))) {
+          const maxBase64Chars = forGoogleDrive ? 3500000 : 540000;
+          if (file.type.startsWith('image/') && (rawDataUrl.length > maxBase64Chars || file.size > (forGoogleDrive ? 1500 * 1024 : 320 * 1024))) {
             const img = new Image();
             img.onload = () => {
               const canvas = document.createElement('canvas');
@@ -5829,6 +5829,13 @@ self.addEventListener('fetch', (event) => {
       let attachHtml = `<p class="text-xs text-slate-400 italic">Tidak ada lampiran diunggah.</p>`;
       if (item.attachmentUrl && item.attachmentUrl.startsWith('data:image')) {
         attachHtml = `<img src="${item.attachmentUrl}" class="max-h-64 rounded-xl border border-blue-200 mx-auto" alt="Lampiran" />`;
+      } else if (item.attachmentUrl && item.attachmentUrl.startsWith('data:')) {
+        attachHtml = `
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openDataUrlAttachment('${entity}','${item.id}')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">Buka Lampiran (${escapeHtml(item.attachmentName || 'File')}) &rarr;</button>
+            <a href="${item.attachmentUrl}" download="${escapeHtml(item.attachmentName || 'lampiran')}" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100">Unduh File</a>
+          </div>
+        `;
       } else if (item.attachmentUrl && item.attachmentStorage === 'gdrive') {
         attachHtml = `
           <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
@@ -5855,6 +5862,25 @@ self.addEventListener('fetch', (event) => {
           </div>
         </div>
       `);
+    }
+
+    function openDataUrlAttachment(entity, id) {
+      const map = { Taxes: state.data.taxes, Fuels: state.data.fuels, Services: state.data.services };
+      const item = map[entity]?.find(x => x.id === id);
+      if (!item || !item.attachmentUrl) return;
+      try {
+        const parts = String(item.attachmentUrl).split(',');
+        const mimeMatch = parts[0].match(/data:([^;]+);base64/);
+        const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+        const binStr = atob(parts[1] || '');
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      } catch (e) {
+        showToast('Gagal membuka lampiran PDF/file.', 'error');
+      }
     }
 
     // 8.7 ADMIN: LAPORAN
