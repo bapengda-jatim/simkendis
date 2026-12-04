@@ -167,6 +167,7 @@
       persistentLocalCache,
       persistentMultipleTabManager,
       doc,
+      getDoc,
       setDoc,
       deleteDoc,
       onSnapshot,
@@ -654,6 +655,9 @@
           return { ok: true };
         } catch (err) {
           if (isPermissionError(err)) {
+            if (entity === 'Attachments') {
+              return { ok: false, permissionDenied: true, attachmentRuleMissing: true, message: 'Aturan firestore.rules untuk koleksi Attachments belum dipublikasikan di Firebase Console.' };
+            }
             handleFirestoreAccessDenied(err, entity);
             return { ok: false, permissionDenied: true, message: lastError };
           }
@@ -667,10 +671,79 @@
           return { ok: true };
         } catch (err) {
           if (isPermissionError(err)) {
+            if (entity === 'Attachments') {
+              return { ok: false, permissionDenied: true, attachmentRuleMissing: true, message: 'Aturan firestore.rules untuk koleksi Attachments belum dipublikasikan.' };
+            }
             handleFirestoreAccessDenied(err, entity);
             return { ok: false, permissionDenied: true, message: lastError };
           }
           return { ok: false, message: formatFirestoreError(err) };
+        }
+      },
+      async saveAttachmentChunks(base64DataUrl, meta = {}) {
+        if (!isConnected || permissionDenied || !fbUser || !fbDb) {
+          return { ok: false, skipped: true, message: 'Firebase belum terhubung.' };
+        }
+        const raw = String(base64DataUrl || '');
+        const chunkSize = 420000;
+        const totalChunks = Math.ceil(raw.length / chunkSize);
+        const batchId = 'ATT-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        const chunkIds = [];
+        try {
+          for (let i = 0; i < totalChunks; i++) {
+            const chunkId = `${batchId}-${i}`;
+            const part = raw.slice(i * chunkSize, (i + 1) * chunkSize);
+            await setDoc(getDocRef('Attachments', chunkId), {
+              id: chunkId,
+              batchId,
+              index: i,
+              total: totalChunks,
+              fileName: meta.fileName || '',
+              mimeType: meta.mimeType || '',
+              chunkData: part,
+              createdAt: new Date().toISOString()
+            });
+            chunkIds.push(chunkId);
+          }
+          return { ok: true, chunkIds };
+        } catch (err) {
+          // Bersihkan chunk yang sudah sempat terbuat jika gagal
+          for (const cid of chunkIds) {
+            try { await deleteDoc(getDocRef('Attachments', cid)); } catch (e) {}
+          }
+          if (isPermissionError(err)) {
+            return {
+              ok: false,
+              permissionDenied: true,
+              attachmentRuleMissing: true,
+              message: 'Gagal menyimpan lampiran PDF > 500 KB ke Firestore: publikasikan aturan firestore.rules terbaru (yang menyertakan koleksi Attachments) di Firebase Console, atau hubungkan Google Drive.'
+            };
+          }
+          return { ok: false, message: formatFirestoreError(err) };
+        }
+      },
+      async loadAttachmentChunks(chunkIds = []) {
+        if (!fbDb || !Array.isArray(chunkIds) || chunkIds.length === 0) {
+          return { ok: false, message: 'Data potongan lampiran tidak ditemukan.' };
+        }
+        try {
+          const parts = [];
+          for (const cid of chunkIds) {
+            const snap = await getDoc(getDocRef('Attachments', cid));
+            if (!snap.exists()) {
+              return { ok: false, message: 'Sebagian data lampiran sudah dihapus dari server.' };
+            }
+            parts.push(String(snap.data()?.chunkData || ''));
+          }
+          return { ok: true, dataUrl: parts.join('') };
+        } catch (err) {
+          return { ok: false, message: formatFirestoreError(err) };
+        }
+      },
+      async deleteAttachmentChunks(chunkIds = []) {
+        if (!isConnected || permissionDenied || !fbUser || !fbDb || !Array.isArray(chunkIds)) return;
+        for (const cid of chunkIds) {
+          try { await deleteDoc(getDocRef('Attachments', cid)); } catch (e) {}
         }
       },
       async saveSettings(settingsObj) {
@@ -1024,6 +1097,12 @@ service cloud.firestore {
     }
 
     match /artifacts/{appId}/public/data/Services/{serviceId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && withinDocSizeLimit();
+      allow delete: if isSignedIn();
+    }
+
+    match /artifacts/{appId}/public/data/Attachments/{attId} {
       allow read: if isSignedIn();
       allow create, update: if isSignedIn() && withinDocSizeLimit();
       allow delete: if isSignedIn();
@@ -1995,12 +2074,109 @@ function handleRestoreFromDrive_(payload) {
       );
     }
 
-    async function processAttachmentForRecord(fileInput, category, record) {
-      if (!fileInput) return;
+    const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024; // 2 MB untuk Foto / PDF
+
+    function isSupportedAttachmentFile(file) {
+      if (!file) return false;
+      const mime = String(file.type || '').toLowerCase();
+      const name = String(file.name || '').toLowerCase();
+      return mime.startsWith('image/') ||
+        mime === 'application/pdf' ||
+        /\.(jpg|jpeg|png|webp|gif|bmp|pdf)$/i.test(name);
+    }
+
+    function validateAttachmentFileInput(inputEl, previewId = '') {
+      const infoEl = previewId ? document.getElementById(previewId) : null;
+      const file = inputEl?.files?.[0];
+      if (!file) {
+        if (infoEl) infoEl.innerHTML = '';
+        return true;
+      }
+      if (!isSupportedAttachmentFile(file)) {
+        inputEl.value = '';
+        const msg = 'Format file harus berupa Foto (JPG/PNG/WebP) atau dokumen PDF.';
+        showToast(msg, 'error');
+        if (infoEl) infoEl.innerHTML = `<span class="text-red-600 font-semibold">${escapeHtml(msg)}</span>`;
+        return false;
+      }
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+        inputEl.value = '';
+        const msg = `Ukuran file maksimal 2 MB (Foto/PDF). File Anda berukuran ${sizeMB} MB.`;
+        showToast(msg, 'error');
+        if (infoEl) infoEl.innerHTML = `<span class="text-red-600 font-semibold">${escapeHtml(msg)}</span>`;
+        return false;
+      }
+      const sizeText = file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+      if (infoEl) {
+        infoEl.innerHTML = `<span class="text-emerald-700 font-semibold">✓ Dipilih: ${escapeHtml(file.name)} (${sizeText})</span>`;
+      }
+      return true;
+    }
+
+    function renderAttachmentFieldHtml(prefix, existingRecord = {}, labelText = 'Lampiran Bukti / Nota') {
+      const driveBadge = isGASDriveEnabled()
+        ? `<span class="text-[10px] font-bold text-emerald-700 ml-1">(☁️ Auto-upload ke Google Drive)</span>`
+        : '';
+      const hasExisting = Boolean(existingRecord && (existingRecord.attachmentUrl || existingRecord.attachmentName || (existingRecord.attachmentChunkIds && existingRecord.attachmentChunkIds.length)));
+      const existingName = existingRecord?.attachmentName || 'Berkas Lampiran';
+      const existingStorage = existingRecord?.attachmentStorage === 'gdrive' ? 'Google Drive' : 'Firestore';
+      return `
+        <div>
+          <label class="block text-xs font-bold text-blue-950 mb-1">${escapeHtml(labelText)} <span class="text-[10px] font-semibold text-slate-500">(Maks. 2 MB • Foto / PDF)</span> ${driveBadge}</label>
+          <input id="${prefix}-file" type="file" accept="image/*,.pdf,application/pdf" onchange="validateAttachmentFileInput(this, '${prefix}-file-info')" class="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 file:font-semibold" />
+          <p id="${prefix}-file-info" class="text-[11px] mt-1 text-slate-500">Format yang didukung: Foto (JPG/PNG/WebP) atau PDF maksimal 2 MB.</p>
+          ${hasExisting ? `
+            <div class="mt-2 p-2.5 rounded-xl bg-blue-50/70 border border-blue-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span class="text-blue-900 font-semibold truncate">📎 Tersimpan (${existingStorage}): <strong>${escapeHtml(existingName)}</strong></span>
+              <label class="inline-flex items-center gap-1.5 text-red-600 font-bold cursor-pointer shrink-0">
+                <input id="${prefix}-remove-file" type="checkbox" class="w-3.5 h-3.5 rounded border-red-300 text-red-600" />
+                <span>Hapus lampiran</span>
+              </label>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    async function processAttachmentForRecord(fileInput, category, record, removeExisting = false) {
+      const oldChunkIds = Array.isArray(record.attachmentChunkIds) ? [...record.attachmentChunkIds] : [];
+
+      if (!fileInput) {
+        if (removeExisting) {
+          delete record.attachmentUrl;
+          delete record.attachmentBase64;
+          delete record.attachmentName;
+          delete record.attachmentMime;
+          delete record.attachmentStorage;
+          delete record.attachmentDriveId;
+          delete record.attachmentChunkIds;
+          if (oldChunkIds.length && window.fbBridge?.deleteAttachmentChunks) {
+            await window.fbBridge.deleteAttachmentChunks(oldChunkIds);
+          }
+        }
+        return;
+      }
+
+      if (!isSupportedAttachmentFile(fileInput)) {
+        throw new Error('Format file harus berupa Foto (JPG/PNG/WebP) atau PDF.');
+      }
+      if (fileInput.size > MAX_ATTACHMENT_BYTES) {
+        const sizeMB = (fileInput.size / (1024 * 1024)).toFixed(2);
+        throw new Error(`Ukuran lampiran maksimal 2 MB (Foto/PDF). File Anda berukuran ${sizeMB} MB.`);
+      }
 
       const useDrive = isGASDriveEnabled();
       const fileData = await readFileAsBase64(fileInput, useDrive);
       if (!fileData) return;
+
+      // Bersihkan metadata lampiran lama sebelum mengganti
+      delete record.attachmentUrl;
+      delete record.attachmentBase64;
+      delete record.attachmentDriveId;
+      delete record.attachmentChunkIds;
 
       if (useDrive) {
         setLoading(true, `Mengunggah lampiran ${category} ke Google Drive...`);
@@ -2018,26 +2194,51 @@ function handleRestoreFromDrive_(payload) {
           record.attachmentName = uploadRes.fileName || fileData.name;
           record.attachmentMime = fileData.mime;
           record.attachmentStorage = 'gdrive';
-          delete record.attachmentBase64;
+          if (oldChunkIds.length && window.fbBridge?.deleteAttachmentChunks) {
+            await window.fbBridge.deleteAttachmentChunks(oldChunkIds);
+          }
           showToast(`Lampiran berhasil diunggah ke Google Drive (${category}).`, 'success');
           return;
         } else {
-          showToast(`Unggah Drive gagal (${uploadRes.message || 'error'}). Beralih ke penyimpanan lokal Firestore.`, 'info');
-          const firestoreReadyFile = await readFileAsBase64(fileInput, false);
-          if (firestoreReadyFile) {
-            record.attachmentBase64 = firestoreReadyFile.base64;
-            record.attachmentName = firestoreReadyFile.name;
-            record.attachmentMime = firestoreReadyFile.mime;
-            record.attachmentStorage = 'firestore';
-            return;
-          }
+          showToast(`Unggah Drive gagal (${uploadRes.message || 'error'}). Menyimpan ke Firestore...`, 'info');
         }
       }
 
-      record.attachmentBase64 = fileData.base64;
-      record.attachmentName = fileData.name;
-      record.attachmentMime = fileData.mime;
-      record.attachmentStorage = 'firestore';
+      const firestoreReadyFile = useDrive ? await readFileAsBase64(fileInput, false) : fileData;
+      const base64Str = String(firestoreReadyFile?.base64 || '');
+      if (!base64Str) throw new Error('Gagal memproses file lampiran.');
+
+      if (base64Str.length <= 540000) {
+        record.attachmentBase64 = base64Str;
+        record.attachmentName = firestoreReadyFile.name;
+        record.attachmentMime = firestoreReadyFile.mime;
+        record.attachmentStorage = 'firestore';
+      } else if (isFirebaseLive() && window.fbBridge?.saveAttachmentChunks) {
+        setLoading(true, `Menyimpan lampiran ${category} (${Math.round(fileInput.size / 1024)} KB) ke Firestore...`);
+        const chunkRes = await window.fbBridge.saveAttachmentChunks(base64Str, {
+          fileName: firestoreReadyFile.name,
+          mimeType: firestoreReadyFile.mime
+        });
+        setLoading(false);
+        if (!chunkRes.ok) {
+          throw new Error(chunkRes.message || 'Gagal menyimpan lampiran ke Firestore.');
+        }
+        record.attachmentChunkIds = chunkRes.chunkIds;
+        record.attachmentUrl = '';
+        record.attachmentName = firestoreReadyFile.name;
+        record.attachmentMime = firestoreReadyFile.mime;
+        record.attachmentStorage = 'firestore_chunked';
+      } else {
+        // Mode offline / cache lokal IndexedDB menampung hingga 2 MB penuh
+        record.attachmentBase64 = base64Str;
+        record.attachmentName = firestoreReadyFile.name;
+        record.attachmentMime = firestoreReadyFile.mime;
+        record.attachmentStorage = 'local';
+      }
+
+      if (oldChunkIds.length && window.fbBridge?.deleteAttachmentChunks) {
+        await window.fbBridge.deleteAttachmentChunks(oldChunkIds);
+      }
     }
 
     /****************************************************************************
@@ -2236,8 +2437,12 @@ function handleRestoreFromDrive_(payload) {
         case 'deleteRecord': {
           const list = db[payload.entity];
           if (!list) return { ok: false, message: 'Koleksi tidak ditemukan.' };
+          const targetItem = list.find(x => x.id === payload.id);
           const writeCheck = await persistCloudWrite(window.fbBridge.removeDoc(payload.entity, payload.id), fbLive);
           if (!writeCheck.ok) return writeCheck;
+          if (targetItem && Array.isArray(targetItem.attachmentChunkIds) && targetItem.attachmentChunkIds.length && window.fbBridge?.deleteAttachmentChunks) {
+            window.fbBridge.deleteAttachmentChunks(targetItem.attachmentChunkIds);
+          }
           db[payload.entity] = list.filter(x => x.id !== payload.id);
           saveLocalDBCache(db);
           mirrorToGoogleSheetsBg('deleteRecord', { entity: payload.entity, id: payload.id });
@@ -3086,25 +3291,28 @@ self.addEventListener('fetch', (event) => {
     function readFileAsBase64(file, forGoogleDrive = false) {
       return new Promise((resolve, reject) => {
         if (!file) return resolve(null);
-        const maxPdfSize = forGoogleDrive ? 5 * 1024 * 1024 : 580 * 1024;
-        if (file.size > maxPdfSize && !file.type.startsWith('image/')) {
-          return reject(new Error(
-            forGoogleDrive
-              ? 'Ukuran lampiran PDF maksimal 5 MB untuk unggahan Google Drive.'
-              : 'Ukuran lampiran PDF maksimal 580 KB untuk penyimpanan Cloud Firestore. Aktifkan unggah Google Drive untuk file lebih besar.'
-          ));
+        if (!isSupportedAttachmentFile(file)) {
+          return reject(new Error('Format lampiran harus berupa Foto (JPG/PNG/WebP) atau PDF.'));
+        }
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+          return reject(new Error(`Ukuran lampiran maksimal 2 MB (Foto/PDF). File Anda berukuran ${sizeMB} MB.`));
         }
         const reader = new FileReader();
         reader.onload = () => {
           const rawDataUrl = String(reader.result || '');
-          const maxBase64Chars = forGoogleDrive ? 3500000 : 540000;
-          if (file.type.startsWith('image/') && (rawDataUrl.length > maxBase64Chars || file.size > (forGoogleDrive ? 1500 * 1024 : 320 * 1024))) {
+          const isImg = String(file.type || '').startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(file.name || '');
+          const maxBase64Chars = forGoogleDrive ? 3000000 : 540000;
+          if (isImg && !forGoogleDrive && (rawDataUrl.length > maxBase64Chars || file.size > 320 * 1024)) {
             const img = new Image();
             img.onload = () => {
               const canvas = document.createElement('canvas');
-              const steps = forGoogleDrive
-                ? [{ maxDim: 1600, q: 0.82 }, { maxDim: 1280, q: 0.72 }]
-                : [{ maxDim: 1024, q: 0.72 }, { maxDim: 800, q: 0.58 }, { maxDim: 640, q: 0.45 }];
+              const steps = [
+                { maxDim: 1024, q: 0.72 },
+                { maxDim: 800, q: 0.58 },
+                { maxDim: 640, q: 0.45 },
+                { maxDim: 520, q: 0.36 }
+              ];
               let outUrl = rawDataUrl;
               for (const step of steps) {
                 let w = img.width, h = img.height;
@@ -3121,10 +3329,10 @@ self.addEventListener('fetch', (event) => {
               }
               resolve({ base64: outUrl, name: file.name, mime: 'image/jpeg' });
             };
-            img.onerror = () => resolve({ base64: rawDataUrl, name: file.name, mime: file.type });
+            img.onerror = () => resolve({ base64: rawDataUrl, name: file.name, mime: file.type || 'image/jpeg' });
             img.src = rawDataUrl;
           } else {
-            resolve({ base64: rawDataUrl, name: file.name, mime: file.type });
+            resolve({ base64: rawDataUrl, name: file.name, mime: file.type || (isImg ? 'image/jpeg' : 'application/pdf') });
           }
         };
         reader.onerror = () => reject(new Error('Gagal membaca file lampiran.'));
@@ -4075,6 +4283,67 @@ self.addEventListener('fetch', (event) => {
                         </tr>
                       `;
                     }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </div>
+
+          <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-extrabold text-blue-950">History Pengisian Bahan Bakar (BBM) Terbaru</h3>
+                <p class="text-xs text-slate-500">Tambah, unggah bukti struk/PDF (maks. 2 MB), edit, atau hapus catatan BBM langsung dari dashboard.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="openFuelForm()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-2xs">+ Tambah BBM</button>
+                <button onclick="state.tripSubTab='fuels';navigate('admin_trips')" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition">Kelola Semua BBM &rarr;</button>
+              </div>
+            </div>
+            ${state.data.fuels.length === 0 ? `<p class="p-6 text-center text-xs text-slate-400">Belum ada catatan pengisian BBM.</p>` : `
+              <div class="divide-y divide-blue-50 md:hidden">
+                ${state.data.fuels.slice(0, 5).map(f => `
+                  <div class="p-4 space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <p class="font-bold text-blue-950 text-xs">${escapeHtml(getCarLabel(f.carId))}</p>
+                        <p class="text-[11px] text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km &bull; ${escapeHtml(getUserName(f.driverId))}</p>
+                      </div>
+                      <span class="font-extrabold text-blue-700 text-xs shrink-0">${formatRupiah(f.cost)}</span>
+                    </div>
+                    <div class="flex gap-1.5">
+                      <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 text-[11px] font-semibold">Detail</button>
+                      <button onclick="openFuelForm('${f.id}')" class="flex-1 py-1.5 rounded-lg bg-blue-50 text-[11px] font-semibold text-blue-700">Edit</button>
+                      <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="py-1.5 px-3 rounded-lg bg-red-50 text-[11px] font-semibold text-red-600">Hapus</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+              <div class="hidden md:block overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-blue-50/70 text-[11px] text-blue-900/70 uppercase">
+                    <tr>
+                      <th class="px-4 py-3">Tanggal &amp; Kendaraan</th>
+                      <th class="px-4 py-3">Driver</th>
+                      <th class="px-4 py-3">Volume &amp; Biaya</th>
+                      <th class="px-4 py-3">SPBU &amp; Bukti</th>
+                      <th class="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-blue-50">
+                    ${state.data.fuels.slice(0, 5).map(f => `
+                      <tr class="hover:bg-blue-50/40">
+                        <td class="px-4 py-3"><p class="font-bold text-blue-950">${escapeHtml(getCarLabel(f.carId))}</p><p class="text-[11px] text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km</p></td>
+                        <td class="px-4 py-3 text-slate-600">${escapeHtml(getUserName(f.driverId))}</td>
+                        <td class="px-4 py-3"><p class="font-bold text-blue-700">${formatRupiah(f.cost)}</p><p class="text-[11px] text-slate-500">${f.liters} Liter</p></td>
+                        <td class="px-4 py-3 text-slate-600">${escapeHtml(f.station || '-')}<br/><span class="text-blue-600">${f.attachmentName ? (f.attachmentStorage === 'gdrive' ? '☁️ Drive: ' : '📎 ') + escapeHtml(f.attachmentName) : '-'}</span></td>
+                        <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                          <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold">Detail</button>
+                          <button onclick="openFuelForm('${f.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-blue-700">Edit</button>
+                          <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-semibold text-red-600">Hapus</button>
+                        </td>
+                      </tr>
+                    `).join('')}
                   </tbody>
                 </table>
               </div>
@@ -5225,21 +5494,30 @@ self.addEventListener('fetch', (event) => {
           <div class="border border-blue-100 rounded-2xl p-4">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <h4 class="text-xs font-extrabold text-blue-950 uppercase">History Bahan Bakar Tugas Ini (${linkedFuels.length})</h4>
-              ${isAssignedDriver && normStatus !== 'cancelled' ? `
+              ${(isAdmin || isAssignedDriver) && normStatus !== 'cancelled' ? `
                 <button onclick="openFuelForm(null, '${r.id}', '${r.carId}')" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">+ Tambah History BBM</button>
               ` : ''}
             </div>
             ${linkedFuels.length === 0 ? `<p class="text-xs text-slate-400 italic">Belum ada catatan bahan bakar untuk perjalanan ini.</p>` : `
               <div class="space-y-2">
-                ${linkedFuels.map(f => `
-                  <div class="p-2.5 rounded-xl bg-blue-50/50 border border-blue-100 flex items-center justify-between gap-2 text-xs">
-                    <div>
-                      <p class="font-bold text-blue-950">${formatDateID(f.date)} &bull; ${f.liters} Liter &bull; ${formatRupiah(f.cost)}</p>
-                      <p class="text-slate-500">${escapeHtml(f.station)} (${formatNumber(f.odometer)} km)</p>
+                ${linkedFuels.map(f => {
+                  const canManageFuel = isAdmin || (state.user && f.driverId === state.user.id);
+                  return `
+                    <div class="p-2.5 rounded-xl bg-blue-50/50 border border-blue-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div>
+                        <p class="font-bold text-blue-950">${formatDateID(f.date)} &bull; ${f.liters} Liter &bull; ${formatRupiah(f.cost)}</p>
+                        <p class="text-slate-500">${escapeHtml(f.station)} (${formatNumber(f.odometer)} km)</p>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="px-2.5 py-1 rounded-lg bg-white border border-blue-200 font-semibold text-blue-700">Detail</button>
+                        ${canManageFuel ? `
+                          <button onclick="openFuelForm('${f.id}')" class="px-2.5 py-1 rounded-lg bg-blue-100 hover:bg-blue-200 font-semibold text-blue-800">Edit</button>
+                          <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 font-semibold text-red-600">Hapus</button>
+                        ` : ''}
+                      </div>
                     </div>
-                    <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="px-2.5 py-1 rounded-lg bg-white border border-blue-200 font-semibold text-blue-700">Detail</button>
-                  </div>
-                `).join('')}
+                  `;
+                }).join('')}
               </div>
             `}
           </div>
@@ -5472,10 +5750,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     function openTaxForm(id = null) {
-      const t = id ? state.data.taxes.find(x => x.id === id) : { carId: state.data.cars[0]?.id || '', taxDate: getDateOffset(0), expiryDate: getDateOffset(365), amount: '', notes: '' };
-      const driveBadge = isGASDriveEnabled()
-        ? `<span class="text-[10px] font-bold text-emerald-700 ml-1">(☁️ Auto-upload ke Google Drive)</span>`
-        : '';
+      const t = (id ? state.data.taxes.find(x => x.id === id) : null) || { carId: state.data.cars[0]?.id || '', taxDate: getDateOffset(0), expiryDate: getDateOffset(365), amount: '', notes: '' };
       openModal(id ? 'Edit History Pajak' : 'Tambah History Pajak', `
         <form onsubmit="saveTaxForm(event, '${id || ''}')" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -5488,7 +5763,7 @@ self.addEventListener('fetch', (event) => {
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Tanggal Bayar</label><input id="f-t-date" type="date" required value="${t.taxDate}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Berlaku Sampai</label><input id="f-t-exp" type="date" required value="${t.expiryDate}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Nominal Pajak (Rp)</label><input id="f-t-amt" type="number" required value="${t.amount}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Attachment (Struk/STNK) ${driveBadge}</label><input id="f-t-file" type="file" accept="image/*,.pdf" class="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 file:font-semibold" /></div>
+            <div class="sm:col-span-2">${renderAttachmentFieldHtml('f-t', t, 'Attachment (Struk/STNK)')}</div>
             <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Keterangan</label><textarea id="f-t-notes" rows="2" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">${escapeHtml(t.notes)}</textarea></div>
           </div>
           <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
@@ -5502,19 +5777,25 @@ self.addEventListener('fetch', (event) => {
     async function saveTaxForm(e, id) {
       e.preventDefault();
       try {
-        const existing = id ? state.data.taxes.find(x => x.id === id) : {};
-        const fileInput = document.getElementById('f-t-file').files[0];
+        const existing = (id ? state.data.taxes.find(x => x.id === id) : null) || {};
+        const fileInput = document.getElementById('f-t-file')?.files?.[0];
+        const removeExisting = Boolean(document.getElementById('f-t-remove-file')?.checked);
+        const carId = document.getElementById('f-t-car')?.value || existing.carId || '';
+        if (!carId) {
+          showToast('Pilih kendaraan terlebih dahulu.', 'error');
+          return;
+        }
         const record = {
           ...existing,
           id: id || '',
-          carId: document.getElementById('f-t-car').value,
+          carId,
           driverId: existing.driverId || state.user.id,
           taxDate: document.getElementById('f-t-date').value,
           expiryDate: document.getElementById('f-t-exp').value,
           amount: Number(document.getElementById('f-t-amt').value),
           notes: document.getElementById('f-t-notes').value.trim()
         };
-        await processAttachmentForRecord(fileInput, 'Pajak', record);
+        await processAttachmentForRecord(fileInput, 'Pajak', record, removeExisting);
         const res = await apiCall('saveRecord', { entity: 'Taxes', record });
         showToast(res.message, res.ok ? 'success' : 'error');
         if (res.ok) { closeModal(); await refreshAllData(); renderApp(); }
@@ -5549,28 +5830,31 @@ self.addEventListener('fetch', (event) => {
           </div>
 
           <div class="divide-y divide-blue-50 md:hidden">
-            ${list.length === 0 ? `<p class="p-6 text-center text-xs text-slate-400">Belum ada data bahan bakar.</p>` : list.map(f => `
-              <div class="p-4 space-y-2">
-                <div class="flex items-start justify-between gap-2">
-                  <div>
-                    <p class="font-bold text-blue-950 text-sm">${escapeHtml(getCarLabel(f.carId))}</p>
-                    <p class="text-xs text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km</p>
+            ${list.length === 0 ? `<p class="p-6 text-center text-xs text-slate-400">Belum ada data bahan bakar.</p>` : list.map(f => {
+              const canManage = isAdmin || (state.user && f.driverId === state.user.id);
+              return `
+                <div class="p-4 space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <p class="font-bold text-blue-950 text-sm">${escapeHtml(getCarLabel(f.carId))}</p>
+                      <p class="text-xs text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km</p>
+                    </div>
+                    <div class="text-right">
+                      <p class="font-extrabold text-blue-700 text-xs">${formatRupiah(f.cost)}</p>
+                      <p class="text-[11px] text-slate-500">${f.liters} Liter</p>
+                    </div>
                   </div>
-                  <div class="text-right">
-                    <p class="font-extrabold text-blue-700 text-xs">${formatRupiah(f.cost)}</p>
-                    <p class="text-[11px] text-slate-500">${f.liters} Liter</p>
+                  <p class="text-xs text-slate-600">Driver: <strong>${escapeHtml(getUserName(f.driverId))}</strong> &bull; ${escapeHtml(f.station || '-')}</p>
+                  <div class="flex gap-1.5 pt-1">
+                    <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Detail</button>
+                    ${canManage ? `
+                      <button onclick="openFuelForm('${f.id}')" class="flex-1 py-1.5 rounded-lg bg-blue-50 text-xs font-semibold text-blue-700">Edit</button>
+                      <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="py-1.5 px-3 rounded-lg bg-red-50 text-xs font-semibold text-red-600">Hapus</button>
+                    ` : ''}
                   </div>
                 </div>
-                <p class="text-xs text-slate-600">Driver: <strong>${escapeHtml(getUserName(f.driverId))}</strong> &bull; ${escapeHtml(f.station || '-')}</p>
-                <div class="flex gap-1.5 pt-1">
-                  <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Detail</button>
-                  ${isAdmin ? `
-                    <button onclick="openFuelForm('${f.id}')" class="flex-1 py-1.5 rounded-lg bg-blue-50 text-xs font-semibold text-blue-700">Edit</button>
-                    <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="py-1.5 px-3 rounded-lg bg-red-50 text-xs font-semibold text-red-600">Hapus</button>
-                  ` : ''}
-                </div>
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
 
           <div class="hidden md:block overflow-x-auto">
@@ -5585,21 +5869,24 @@ self.addEventListener('fetch', (event) => {
                 </tr>
               </thead>
               <tbody class="divide-y divide-blue-50">
-                ${list.length === 0 ? `<tr><td colspan="5" class="px-5 py-8 text-center text-slate-400">Belum ada data bahan bakar.</td></tr>` : list.map(f => `
-                  <tr class="hover:bg-blue-50/40">
-                    <td class="px-5 py-3.5"><p class="font-bold text-blue-950">${escapeHtml(getCarLabel(f.carId))}</p><p class="text-xs text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km</p></td>
-                    <td class="px-5 py-3.5 text-slate-600">${escapeHtml(getUserName(f.driverId))}</td>
-                    <td class="px-5 py-3.5"><p class="font-bold text-blue-700">${formatRupiah(f.cost)}</p><p class="text-xs text-slate-500">${f.liters} Liter</p></td>
-                    <td class="px-5 py-3.5 text-xs text-slate-600">${escapeHtml(f.station || '-')}<br/><span class="text-blue-600">${f.attachmentName ? (f.attachmentStorage === 'gdrive' ? '☁️ Drive: ' : '📎 ') + escapeHtml(f.attachmentName) : ''}</span></td>
-                    <td class="px-5 py-3.5 text-right space-x-1 whitespace-nowrap">
-                      <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Detail</button>
-                      ${isAdmin ? `
-                        <button onclick="openFuelForm('${f.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700">Edit</button>
-                        <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600">Hapus</button>
-                      ` : ''}
-                    </td>
-                  </tr>
-                `).join('')}
+                ${list.length === 0 ? `<tr><td colspan="5" class="px-5 py-8 text-center text-slate-400">Belum ada data bahan bakar.</td></tr>` : list.map(f => {
+                  const canManage = isAdmin || (state.user && f.driverId === state.user.id);
+                  return `
+                    <tr class="hover:bg-blue-50/40">
+                      <td class="px-5 py-3.5"><p class="font-bold text-blue-950">${escapeHtml(getCarLabel(f.carId))}</p><p class="text-xs text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km</p></td>
+                      <td class="px-5 py-3.5 text-slate-600">${escapeHtml(getUserName(f.driverId))}</td>
+                      <td class="px-5 py-3.5"><p class="font-bold text-blue-700">${formatRupiah(f.cost)}</p><p class="text-xs text-slate-500">${f.liters} Liter</p></td>
+                      <td class="px-5 py-3.5 text-xs text-slate-600">${escapeHtml(f.station || '-')}<br/><span class="text-blue-600">${f.attachmentName ? (f.attachmentStorage === 'gdrive' ? '☁️ Drive: ' : '📎 ') + escapeHtml(f.attachmentName) : ''}</span></td>
+                      <td class="px-5 py-3.5 text-right space-x-1 whitespace-nowrap">
+                        <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Detail</button>
+                        ${canManage ? `
+                          <button onclick="openFuelForm('${f.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700">Edit</button>
+                          <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600">Hapus</button>
+                        ` : ''}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -5608,7 +5895,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     function openFuelForm(id = null, presetResId = null, presetCarId = null) {
-      const f = id ? state.data.fuels.find(x => x.id === id) : {
+      const f = (id ? state.data.fuels.find(x => x.id === id) : null) || {
         carId: presetCarId || state.data.cars[0]?.id || '',
         reservationId: presetResId || '',
         date: getDateOffset(0),
@@ -5618,25 +5905,22 @@ self.addEventListener('fetch', (event) => {
         station: ''
       };
       const isLockedCar = Boolean(presetCarId);
-      const driveBadge = isGASDriveEnabled()
-        ? `<span class="text-[10px] font-bold text-emerald-700 ml-1">(☁️ Auto-upload ke Google Drive)</span>`
-        : '';
       openModal(id ? 'Edit History Bahan Bakar' : 'Tambah History Bahan Bakar', `
-        <form onsubmit="saveFuelForm(event, '${id || ''}', '${f.reservationId || ''}')" class="space-y-4">
+        <form onsubmit="saveFuelForm(event, '${id || ''}', '${f.reservationId || ''}', '${f.carId || ''}')" class="space-y-4">
           ${presetResId ? `<div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 font-semibold">Tercatat untuk Penugasan: <span class="font-mono">${escapeHtml(presetResId)}</span> (${escapeHtml(getCarLabel(presetCarId))})</div>` : ''}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div class="sm:col-span-2">
               <label class="block text-xs font-bold text-blue-950 mb-1">Kendaraan</label>
               <select id="f-f-car" required ${isLockedCar ? 'disabled' : ''} class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600 ${isLockedCar ? 'bg-blue-50 text-blue-950' : ''}">
-                ${state.data.cars.map(c => `<option value="${c.id}" ${f.carId === c.id ? 'selected' : ''}>${escapeHtml(c.plate)} - ${escapeHtml(c.brand)} ${escapeHtml(c.model)}</option>`).join('')}
+                ${state.data.cars.length === 0 ? `<option value="">-- Belum ada data kendaraan --</option>` : state.data.cars.map(c => `<option value="${c.id}" ${f.carId === c.id ? 'selected' : ''}>${escapeHtml(c.plate)} - ${escapeHtml(c.brand)} ${escapeHtml(c.model)}</option>`).join('')}
               </select>
             </div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Tanggal Isi</label><input id="f-f-date" type="date" required value="${f.date}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Jumlah Liter</label><input id="f-f-liters" type="number" step="0.1" required value="${f.liters}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Total Biaya (Rp)</label><input id="f-f-cost" type="number" required value="${f.cost}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Odometer (km)</label><input id="f-f-odo" type="number" required value="${f.odometer}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Lokasi SPBU</label><input id="f-f-station" required value="${escapeHtml(f.station)}" placeholder="SPBU Pertamina..." class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Lampiran Struk BBM ${driveBadge}</label><input id="f-f-file" type="file" accept="image/*,.pdf" class="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 file:font-semibold" /></div>
+            <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Lokasi SPBU</label><input id="f-f-station" required value="${escapeHtml(f.station)}" placeholder="SPBU Pertamina..." class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div class="sm:col-span-2">${renderAttachmentFieldHtml('f-f', f, 'Lampiran Struk BBM')}</div>
           </div>
           <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
             <button type="button" onclick="closeModal()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold">Batal</button>
@@ -5646,15 +5930,21 @@ self.addEventListener('fetch', (event) => {
       `);
     }
 
-    async function saveFuelForm(e, id, reservationId = '') {
+    async function saveFuelForm(e, id, reservationId = '', fallbackCarId = '') {
       e.preventDefault();
       try {
-        const existing = id ? state.data.fuels.find(x => x.id === id) : {};
-        const fileInput = document.getElementById('f-f-file').files[0];
+        const existing = (id ? state.data.fuels.find(x => x.id === id) : null) || {};
+        const fileInput = document.getElementById('f-f-file')?.files?.[0];
+        const removeExisting = Boolean(document.getElementById('f-f-remove-file')?.checked);
+        const carId = document.getElementById('f-f-car')?.value || fallbackCarId || existing.carId || '';
+        if (!carId) {
+          showToast('Pilih kendaraan terlebih dahulu.', 'error');
+          return;
+        }
         const record = {
           ...existing,
           id: id || '',
-          carId: document.getElementById('f-f-car').value,
+          carId,
           driverId: existing.driverId || state.user.id,
           reservationId: reservationId || existing.reservationId || '',
           date: document.getElementById('f-f-date').value,
@@ -5663,7 +5953,7 @@ self.addEventListener('fetch', (event) => {
           odometer: Number(document.getElementById('f-f-odo').value),
           station: document.getElementById('f-f-station').value.trim()
         };
-        await processAttachmentForRecord(fileInput, 'BBM', record);
+        await processAttachmentForRecord(fileInput, 'BBM', record, removeExisting);
         const res = await apiCall('saveRecord', { entity: 'Fuels', record });
         showToast(res.message, res.ok ? 'success' : 'error');
         if (res.ok) { closeModal(); await refreshAllData(); renderApp(); }
@@ -5740,10 +6030,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     function openServiceForm(id = null) {
-      const s = id ? state.data.services.find(x => x.id === id) : { carId: state.data.cars[0]?.id || '', date: getDateOffset(0), workshop: '', description: '', cost: '', odometer: '' };
-      const driveBadge = isGASDriveEnabled()
-        ? `<span class="text-[10px] font-bold text-emerald-700 ml-1">(☁️ Auto-upload ke Google Drive)</span>`
-        : '';
+      const s = (id ? state.data.services.find(x => x.id === id) : null) || { carId: state.data.cars[0]?.id || '', date: getDateOffset(0), workshop: '', description: '', cost: '', odometer: '' };
       openModal(id ? 'Edit History Service' : 'Tambah History Service', `
         <form onsubmit="saveServiceForm(event, '${id || ''}')" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -5758,7 +6045,7 @@ self.addEventListener('fetch', (event) => {
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Biaya Service (Rp)</label><input id="f-s-cost" type="number" required value="${s.cost}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Odometer (km)</label><input id="f-s-odo" type="number" required value="${s.odometer}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Detail Pekerjaan Service</label><textarea id="f-s-desc" required rows="2" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">${escapeHtml(s.description)}</textarea></div>
-            <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Lampiran Nota / Invoice ${driveBadge}</label><input id="f-s-file" type="file" accept="image/*,.pdf" class="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 file:font-semibold" /></div>
+            <div class="sm:col-span-2">${renderAttachmentFieldHtml('f-s', s, 'Lampiran Nota / Invoice')}</div>
           </div>
           <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
             <button type="button" onclick="closeModal()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold">Batal</button>
@@ -5771,12 +6058,18 @@ self.addEventListener('fetch', (event) => {
     async function saveServiceForm(e, id) {
       e.preventDefault();
       try {
-        const existing = id ? state.data.services.find(x => x.id === id) : {};
-        const fileInput = document.getElementById('f-s-file').files[0];
+        const existing = (id ? state.data.services.find(x => x.id === id) : null) || {};
+        const fileInput = document.getElementById('f-s-file')?.files?.[0];
+        const removeExisting = Boolean(document.getElementById('f-s-remove-file')?.checked);
+        const carId = document.getElementById('f-s-car')?.value || existing.carId || '';
+        if (!carId) {
+          showToast('Pilih kendaraan terlebih dahulu.', 'error');
+          return;
+        }
         const record = {
           ...existing,
           id: id || '',
-          carId: document.getElementById('f-s-car').value,
+          carId,
           driverId: existing.driverId || state.user.id,
           date: document.getElementById('f-s-date').value,
           workshop: document.getElementById('f-s-work').value.trim(),
@@ -5784,7 +6077,7 @@ self.addEventListener('fetch', (event) => {
           cost: Number(document.getElementById('f-s-cost').value),
           odometer: Number(document.getElementById('f-s-odo').value)
         };
-        await processAttachmentForRecord(fileInput, 'Service', record);
+        await processAttachmentForRecord(fileInput, 'Service', record, removeExisting);
         const res = await apiCall('saveRecord', { entity: 'Services', record });
         showToast(res.message, res.ok ? 'success' : 'error');
         if (res.ok) { closeModal(); await refreshAllData(); renderApp(); }
@@ -5832,8 +6125,21 @@ self.addEventListener('fetch', (event) => {
       } else if (item.attachmentUrl && item.attachmentUrl.startsWith('data:')) {
         attachHtml = `
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" onclick="openDataUrlAttachment('${entity}','${item.id}')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">Buka Lampiran (${escapeHtml(item.attachmentName || 'File')}) &rarr;</button>
-            <a href="${item.attachmentUrl}" download="${escapeHtml(item.attachmentName || 'lampiran')}" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100">Unduh File</a>
+            <button type="button" onclick="openDataUrlAttachment('${entity}','${item.id}', false)" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">Buka Lampiran (${escapeHtml(item.attachmentName || 'File')}) &rarr;</button>
+            <button type="button" onclick="openDataUrlAttachment('${entity}','${item.id}', true)" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100">Unduh File</button>
+          </div>
+        `;
+      } else if (item.attachmentStorage === 'firestore_chunked' && Array.isArray(item.attachmentChunkIds) && item.attachmentChunkIds.length > 0) {
+        attachHtml = `
+          <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-xs font-extrabold text-blue-950">📄 Lampiran PDF Tersimpan di Firestore</p>
+              <p class="text-[11px] text-blue-800 truncate">${escapeHtml(item.attachmentName || 'Lampiran.pdf')}</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" onclick="openDataUrlAttachment('${entity}','${item.id}', false)" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">Buka PDF &rarr;</button>
+              <button type="button" onclick="openDataUrlAttachment('${entity}','${item.id}', true)" class="px-3 py-1.5 rounded-xl bg-white border border-blue-200 hover:bg-blue-100 text-blue-800 text-xs font-bold transition">Unduh</button>
+            </div>
           </div>
         `;
       } else if (item.attachmentUrl && item.attachmentStorage === 'gdrive') {
@@ -5852,6 +6158,10 @@ self.addEventListener('fetch', (event) => {
         attachHtml = `<div class="p-3 rounded-xl bg-blue-50 text-blue-800 text-xs font-semibold">📎 ${escapeHtml(item.attachmentName)}</div>`;
       }
 
+      const canManageItem = (state.user && state.user.role === 'admin') || (entity === 'Fuels' && state.user && item.driverId === state.user.id);
+      const editFn = entity === 'Taxes' ? `openTaxForm('${item.id}')` : entity === 'Fuels' ? `openFuelForm('${item.id}')` : `openServiceForm('${item.id}')`;
+      const deleteLabel = entity === 'Taxes' ? 'history pajak' : entity === 'Fuels' ? 'history BBM' : 'history service';
+
       openModal('Detail History & Lampiran', `
         <div class="space-y-4 text-sm">
           <div class="p-3.5 rounded-2xl bg-gradient-to-r from-blue-950 to-blue-900 text-white font-bold">${escapeHtml(getCarLabel(item.carId))}</div>
@@ -5860,25 +6170,54 @@ self.addEventListener('fetch', (event) => {
             <p class="text-xs font-bold text-blue-950 mb-2">Lampiran Bukti / Nota:</p>
             ${attachHtml}
           </div>
+          ${canManageItem ? `
+            <div class="pt-3 border-t border-blue-100 flex flex-wrap justify-end gap-2">
+              <button type="button" onclick="${editFn}" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">Edit Data</button>
+              <button type="button" onclick="closeModal();deleteEntity('${entity}','${item.id}','${deleteLabel}')" class="px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold transition">Hapus</button>
+            </div>
+          ` : ''}
         </div>
       `);
     }
 
-    function openDataUrlAttachment(entity, id) {
+    async function openDataUrlAttachment(entity, id, forceDownload = false) {
       const map = { Taxes: state.data.taxes, Fuels: state.data.fuels, Services: state.data.services };
       const item = map[entity]?.find(x => x.id === id);
-      if (!item || !item.attachmentUrl) return;
+      if (!item) return;
       try {
-        const parts = String(item.attachmentUrl).split(',');
+        let dataUrl = item.attachmentUrl || '';
+        if (!dataUrl && item.attachmentStorage === 'firestore_chunked' && Array.isArray(item.attachmentChunkIds) && window.fbBridge?.loadAttachmentChunks) {
+          setLoading(true, 'Mengunduh lampiran PDF dari Firestore...');
+          const res = await window.fbBridge.loadAttachmentChunks(item.attachmentChunkIds);
+          setLoading(false);
+          if (!res.ok || !res.dataUrl) {
+            showToast(res.message || 'Gagal memuat lampiran PDF.', 'error');
+            return;
+          }
+          dataUrl = res.dataUrl;
+        }
+        if (!dataUrl) {
+          showToast('Data lampiran tidak ditemukan.', 'error');
+          return;
+        }
+        const parts = String(dataUrl).split(',');
         const mimeMatch = parts[0].match(/data:([^;]+);base64/);
-        const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+        const mime = mimeMatch ? mimeMatch[1] : (item.attachmentMime || 'application/octet-stream');
         const binStr = atob(parts[1] || '');
         const bytes = new Uint8Array(binStr.length);
         for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
         const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
-        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        if (forceDownload) {
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = item.attachmentName || 'lampiran.pdf';
+          a.click();
+        } else {
+          window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        }
         setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
       } catch (e) {
+        setLoading(false);
         showToast('Gagal membuka lampiran PDF/file.', 'error');
       }
     }
@@ -6808,6 +7147,44 @@ self.addEventListener('fetch', (event) => {
                 </div>
               `}
             </div>
+          </div>
+
+          <!-- History Pengisian Bahan Bakar (BBM) Saya langsung dari Dashboard Driver -->
+          <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-blue-950">History Pengisian BBM Saya (${state.data.fuels.filter(f => f.driverId === state.user.id).length})</h3>
+                <p class="text-xs text-slate-500">Tambah, unggah bukti struk/PDF (maks. 2 MB), edit, atau hapus catatan BBM Anda.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="openFuelForm()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-2xs">+ Tambah BBM</button>
+                <button onclick="navigate('driver_fuels')" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition">Lihat Semua &rarr;</button>
+              </div>
+            </div>
+            ${(() => {
+              const myFuels = state.data.fuels.filter(f => f.driverId === state.user.id).slice(0, 5);
+              if (myFuels.length === 0) {
+                return `<p class="p-6 text-center text-xs text-slate-400">Belum ada catatan pengisian BBM. Klik <strong>+ Tambah BBM</strong> untuk mulai mencatat.</p>`;
+              }
+              return `
+                <div class="divide-y divide-blue-50">
+                  ${myFuels.map(f => `
+                    <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-blue-50/30">
+                      <div class="min-w-0">
+                        <p class="font-bold text-blue-950 text-xs sm:text-sm">${escapeHtml(getCarLabel(f.carId))}</p>
+                        <p class="text-[11px] text-slate-500 mt-0.5">${formatDateID(f.date)} &bull; ${f.liters} Liter &bull; <strong class="text-blue-700">${formatRupiah(f.cost)}</strong> &bull; ${formatNumber(f.odometer)} km</p>
+                        <p class="text-[11px] text-slate-500">${escapeHtml(f.station || '-')}${f.attachmentName ? ` &bull; <span class="text-blue-600">${f.attachmentStorage === 'gdrive' ? '☁️ Drive: ' : '📎 '}${escapeHtml(f.attachmentName)}</span>` : ''}</p>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Detail</button>
+                        <button onclick="openFuelForm('${f.id}')" class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700">Edit</button>
+                        <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600">Hapus</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              `;
+            })()}
           </div>
         </div>
       `;
