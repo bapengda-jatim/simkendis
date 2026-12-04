@@ -3437,6 +3437,9 @@ self.addEventListener('fetch', (event) => {
         if (savedUser.role === 'driver') {
           const allowedDriverPages = ['dashboard', 'driver_trips', 'driver_fuels', 'driver_profile'];
           state.currentPage = allowedDriverPages.includes(savedPage) ? savedPage : 'dashboard';
+        } else if (savedUser.role === 'pimpinan') {
+          const allowedPimpinanPages = ['dashboard', 'pimpinan_assignments', 'pimpinan_profile'];
+          state.currentPage = allowedPimpinanPages.includes(savedPage) ? savedPage : 'dashboard';
         } else {
           state.currentPage = savedPage || 'dashboard';
         }
@@ -3490,6 +3493,9 @@ self.addEventListener('fetch', (event) => {
       if (state.user && state.user.role === 'driver') {
         const allowedDriverPages = ['dashboard', 'driver_trips', 'driver_fuels', 'driver_profile'];
         if (!allowedDriverPages.includes(page)) page = 'dashboard';
+      } else if (state.user && state.user.role === 'pimpinan') {
+        const allowedPimpinanPages = ['dashboard', 'pimpinan_assignments', 'pimpinan_profile'];
+        if (!allowedPimpinanPages.includes(page)) page = 'dashboard';
       }
       state.currentPage = page;
       saveActivePage(page);
@@ -4037,11 +4043,24 @@ self.addEventListener('fetch', (event) => {
     }
 
     /****************************************************************************
-     * 7. AUTHENTICATED SHELL (ADMIN PANEL & 4-MENU DRIVER PANEL)
+     * 7. AUTHENTICATED SHELL (ADMIN, PIMPINAN & 4-MENU DRIVER PANEL)
      ****************************************************************************/
+    function getRoleLabel(role) {
+      if (role === 'admin') return 'Admin Pusat';
+      if (role === 'pimpinan') return 'Pimpinan';
+      return 'Driver';
+    }
+
+    function getRoleBadgeClass(role) {
+      if (role === 'admin') return 'bg-indigo-100 text-indigo-800';
+      if (role === 'pimpinan') return 'bg-amber-100 text-amber-800';
+      return 'bg-blue-100 text-blue-700';
+    }
+
     function renderMainShell() {
       const isAdmin = state.user.role === 'admin';
-      const unreadCount = isAdmin ? 0 : getDriverUnreadNotifications().length;
+      const isPimpinan = state.user.role === 'pimpinan';
+      const unreadCount = (isAdmin || isPimpinan) ? 0 : getDriverUnreadNotifications().length;
       const gasReady = isGASConfigured();
 
       const adminMenus = [
@@ -4055,6 +4074,12 @@ self.addEventListener('fetch', (event) => {
         { id: 'admin_settings', label: 'Pengaturan', short: 'Pengaturan', icon: '⚙️' }
       ];
 
+      const pimpinanMenus = [
+        { id: 'dashboard', label: 'Dashboard Pimpinan', short: 'Dashboard', icon: '🏛️' },
+        { id: 'pimpinan_assignments', label: 'Data Penugasan', short: 'Penugasan', icon: '📋' },
+        { id: 'pimpinan_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
+      ];
+
       const driverMenus = [
         { id: 'dashboard', label: 'Dashboard Driver', short: 'Dashboard', icon: '🏠' },
         { id: 'driver_trips', label: 'Rute & Riwayat Perjalanan', short: 'Tugas', icon: '🗺️', badge: unreadCount },
@@ -4062,7 +4087,7 @@ self.addEventListener('fetch', (event) => {
         { id: 'driver_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
       ];
 
-      const menus = isAdmin ? adminMenus : driverMenus;
+      const menus = isAdmin ? adminMenus : isPimpinan ? pimpinanMenus : driverMenus;
       const activeMenu = menus.find(m => m.id === state.currentPage) || menus[0];
       const mobileBottomMenus = isAdmin ? menus.slice(0, 4) : menus;
 
@@ -4076,6 +4101,10 @@ self.addEventListener('fetch', (event) => {
         else if (state.currentPage === 'admin_reports') contentHtml = renderAdminReports();
         else if (state.currentPage === 'admin_settings') contentHtml = renderAdminSettings();
         else contentHtml = renderAdminDashboard();
+      } else if (isPimpinan) {
+        if (state.currentPage === 'pimpinan_assignments') contentHtml = renderPimpinanAssignments();
+        else if (state.currentPage === 'pimpinan_profile') contentHtml = renderPimpinanProfile();
+        else contentHtml = renderPimpinanDashboard();
       } else {
         if (state.currentPage === 'driver_trips') contentHtml = renderDriverTrips();
         else if (state.currentPage === 'driver_fuels') contentHtml = renderDriverFuels();
@@ -4093,7 +4122,7 @@ self.addEventListener('fetch', (event) => {
                 ${renderJatimLogo('w-11 h-11 drop-shadow-sm')}
                 <div>
                   <p class="text-sm font-extrabold text-white tracking-wide">SIMKENDIS</p>
-                  <p class="text-[11px] text-sky-300 font-medium">${isAdmin ? 'Admin Pusat' : 'Panel Driver'}</p>
+                  <p class="text-[11px] text-sky-300 font-medium">${isAdmin ? 'Admin Pusat' : isPimpinan ? 'Panel Pimpinan' : 'Panel Driver'}</p>
                 </div>
               </div>
               <button onclick="closeMobileSidebar()" aria-label="Tutup Menu" class="lg:hidden p-2 rounded-xl text-blue-300 hover:text-white hover:bg-blue-800/70 transition">
@@ -4145,7 +4174,7 @@ self.addEventListener('fetch', (event) => {
               <div class="flex items-center gap-3 shrink-0">
                 <div class="text-right hidden sm:block">
                   <p class="text-xs font-bold text-blue-950">${escapeHtml(state.user.name)}</p>
-                  <p class="text-[11px] text-blue-600 font-semibold uppercase">${state.user.role}</p>
+                  <p class="text-[11px] text-blue-600 font-semibold uppercase">${escapeHtml(getRoleLabel(state.user.role))}</p>
                 </div>
                 <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-sky-500 text-white font-extrabold text-xs flex items-center justify-center shadow-xs">
                   ${escapeHtml(state.user.name.slice(0, 2).toUpperCase())}
@@ -4445,7 +4474,7 @@ self.addEventListener('fetch', (event) => {
                     <p class="text-xs text-slate-500 truncate">${escapeHtml(u.email)}</p>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
-                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase ${u.role === 'admin' ? 'bg-indigo-100 text-indigo-800' : 'bg-blue-100 text-blue-700'}">${u.role}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase ${getRoleBadgeClass(u.role)}">${escapeHtml(getRoleLabel(u.role))}</span>
                     <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${u.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${u.status === 'active' ? 'Aktif' : 'Non-Aktif'}</span>
                   </div>
                 </div>
@@ -4478,7 +4507,7 @@ self.addEventListener('fetch', (event) => {
                       <p class="font-bold text-blue-950">${escapeHtml(u.name)}</p>
                       <p class="text-xs text-slate-400">${escapeHtml(u.email)}</p>
                     </td>
-                    <td class="px-5 py-3.5"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${u.role === 'admin' ? 'bg-indigo-100 text-indigo-800' : 'bg-blue-100 text-blue-700'}">${u.role}</span></td>
+                    <td class="px-5 py-3.5"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${getRoleBadgeClass(u.role)}">${escapeHtml(getRoleLabel(u.role))}</span></td>
                     <td class="px-5 py-3.5 text-xs text-slate-600">
                       <p>${escapeHtml(u.phone || '-')}</p>
                       <p class="text-slate-400">NIP: ${escapeHtml(u.nip || '-')}</p>
@@ -4511,6 +4540,7 @@ self.addEventListener('fetch', (event) => {
               <label class="block text-xs font-bold text-blue-950 mb-1">Role</label>
               <select id="f-u-role" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
                 <option value="driver" ${u.role === 'driver' ? 'selected' : ''}>Driver</option>
+                <option value="pimpinan" ${u.role === 'pimpinan' ? 'selected' : ''}>Pimpinan</option>
                 <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin Pusat</option>
               </select>
             </div>
@@ -4552,7 +4582,7 @@ self.addEventListener('fetch', (event) => {
       openModal('Detail Data User', `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-blue-50/60 border border-blue-100 text-sm">
           <div><span class="text-xs text-blue-600/80">Nama Lengkap</span><p class="font-bold text-blue-950">${escapeHtml(u.name)}</p></div>
-          <div><span class="text-xs text-blue-600/80">Role / Status</span><p class="font-bold uppercase text-blue-950">${u.role} &bull; ${u.status === 'active' ? 'Aktif' : 'Non-Aktif'}</p></div>
+          <div><span class="text-xs text-blue-600/80">Role / Status</span><p class="font-bold uppercase text-blue-950">${escapeHtml(getRoleLabel(u.role))} &bull; ${u.status === 'active' ? 'Aktif' : 'Non-Aktif'}</p></div>
           <div><span class="text-xs text-blue-600/80">Email</span><p class="font-semibold">${escapeHtml(u.email)}</p></div>
           <div><span class="text-xs text-blue-600/80">No. HP / WA</span><p class="font-semibold">${escapeHtml(u.phone || '-')}</p></div>
           <div><span class="text-xs text-blue-600/80">NIP</span><p class="font-semibold">${escapeHtml(u.nip || '-')}</p></div>
@@ -7439,18 +7469,21 @@ self.addEventListener('fetch', (event) => {
 
     function renderDriverFuels() { return renderFuelTable(false); }
 
-    function renderDriverProfile() {
+    function renderAccountProfileView() {
       const u = state.user;
+      const roleLabel = getRoleLabel(u.role);
+      const isPimpinan = u.role === 'pimpinan';
+      const avatarGradient = isPimpinan ? 'from-amber-500 to-orange-600' : 'from-blue-600 to-sky-500';
       return `
         <div class="max-w-xl bg-white rounded-2xl border border-blue-100 shadow-xs p-5 sm:p-6">
           <div class="flex items-center gap-4 mb-6 pb-5 border-b border-blue-100">
-            <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-sky-500 text-white text-xl font-extrabold flex items-center justify-center shrink-0">${escapeHtml(u.name.slice(0, 2).toUpperCase())}</div>
+            <div class="w-14 h-14 rounded-2xl bg-gradient-to-br ${avatarGradient} text-white text-xl font-extrabold flex items-center justify-center shrink-0">${escapeHtml(u.name.slice(0, 2).toUpperCase())}</div>
             <div class="min-w-0">
               <h3 class="text-lg font-extrabold text-blue-950 truncate">${escapeHtml(u.name)}</h3>
-              <p class="text-xs text-blue-700/80 truncate">${escapeHtml(u.email)} &bull; Role: Driver</p>
+              <p class="text-xs text-blue-700/80 truncate">${escapeHtml(u.email)} &bull; Role: ${escapeHtml(roleLabel)}</p>
             </div>
           </div>
-          <form onsubmit="saveDriverProfile(event)" class="space-y-4">
+          <form onsubmit="saveAccountProfile(event)" class="space-y-4">
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Nama Lengkap</label><input id="p-name" required value="${escapeHtml(u.name)}" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div><label class="block text-xs font-bold text-blue-950 mb-1">No. HP / WhatsApp</label><input id="p-phone" value="${escapeHtml(u.phone || '')}" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
@@ -7463,7 +7496,10 @@ self.addEventListener('fetch', (event) => {
       `;
     }
 
-    async function saveDriverProfile(e) {
+    function renderDriverProfile() { return renderAccountProfileView(); }
+    function renderPimpinanProfile() { return renderAccountProfileView(); }
+
+    async function saveAccountProfile(e) {
       e.preventDefault();
       const newPass = document.getElementById('p-pass').value;
       const record = {
@@ -7476,6 +7512,284 @@ self.addEventListener('fetch', (event) => {
       const res = await apiCall('saveRecord', { entity: 'Users', record });
       showToast(res.ok ? 'Profil berhasil diperbarui.' : res.message, res.ok ? 'success' : 'error');
       if (res.ok) { await refreshAllData(); saveUserSession(state.user); renderApp(); }
+    }
+
+    async function saveDriverProfile(e) { return saveAccountProfile(e); }
+
+    /****************************************************************************
+     * 9B. PIMPINAN PANEL (DASHBOARD PROFIL & MONITORING PENUGASAN STANDBY/BERTUGAS)
+     ****************************************************************************/
+    function getPimpinanActiveReservations() {
+      return state.data.reservations
+        .filter(r => {
+          const norm = normalizeTaskStatus(r.status);
+          return norm === 'standby' || norm === 'bertugas';
+        })
+        .sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
+    }
+
+    function setPimpinanStatusFilter(status) {
+      state.pimpinanStatusFilter = status || 'all';
+      renderApp();
+    }
+
+    function updatePimpinanSearch(val, caretPos) {
+      state.searchQuery = val;
+      renderApp();
+      const inp = document.getElementById('pimpinan-search-input');
+      if (inp) {
+        inp.focus();
+        const pos = typeof caretPos === 'number' ? caretPos : inp.value.length;
+        try { inp.setSelectionRange(pos, pos); } catch (e) {}
+      }
+    }
+
+    function getFilteredPimpinanAssignments() {
+      const allActive = getPimpinanActiveReservations();
+      const statusFilter = state.pimpinanStatusFilter || 'all';
+      const q = (state.searchQuery || '').trim().toLowerCase();
+      return allActive.filter(r => {
+        const norm = normalizeTaskStatus(r.status);
+        if (statusFilter !== 'all' && norm !== statusFilter) return false;
+        if (!q) return true;
+        const haystack = [
+          r.id,
+          getCarLabel(r.carId),
+          getUserName(r.driverId),
+          r.requesterName,
+          r.purpose,
+          r.destination,
+          r.pickupLocation,
+          r.flightNumber,
+          r.flightCode,
+          norm
+        ].filter(Boolean).join(' ').toLowerCase();
+        return haystack.includes(q);
+      });
+    }
+
+    function renderPimpinanAssignmentList(items) {
+      if (!items.length) {
+        return `
+          <div class="p-8 text-center text-sm text-blue-700/70 bg-white rounded-2xl border border-blue-100">
+            Tidak ada data penugasan berstatus <strong>Standby</strong> atau <strong>Bertugas</strong> yang sesuai filter.
+          </div>
+        `;
+      }
+      return `
+        <div class="grid grid-cols-1 gap-3 md:hidden">
+          ${items.map(r => {
+            const b = getReservationBadge(r);
+            return `
+              <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-4 space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="text-[11px] font-bold text-blue-600/80">${escapeHtml(r.id)}</p>
+                    <h4 class="font-extrabold text-sm text-blue-950 truncate">${escapeHtml(getCarLabel(r.carId))}</h4>
+                  </div>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${b.cls}">${b.label}</span>
+                </div>
+                <div class="text-xs text-blue-900 space-y-1">
+                  <p><span class="text-blue-600/80 font-semibold">Driver:</span> ${escapeHtml(getUserName(r.driverId))}</p>
+                  <p><span class="text-blue-600/80 font-semibold">Pemohon / Tamu:</span> ${escapeHtml(r.requesterName || '-')}</p>
+                  <p><span class="text-blue-600/80 font-semibold">Tujuan:</span> ${escapeHtml(r.destination || '-')}</p>
+                  <p><span class="text-blue-600/80 font-semibold">Kegiatan:</span> ${escapeHtml(r.purpose || '-')}</p>
+                  <p><span class="text-blue-600/80 font-semibold">Jadwal:</span> ${formatDateID(r.startDate)} - ${formatDateID(r.endDate)}</p>
+                </div>
+                <div class="pt-1 flex justify-end">
+                  <button onclick="viewReservationDetail('${r.id}')" class="px-3.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition">Detail</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="hidden md:block bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-blue-50/70 border-b border-blue-100 text-[11px] font-extrabold text-blue-900 uppercase tracking-wider">
+                  <th class="px-5 py-3.5">Kode &amp; Armada</th>
+                  <th class="px-5 py-3.5">Driver</th>
+                  <th class="px-5 py-3.5">Pemohon &amp; Kegiatan</th>
+                  <th class="px-5 py-3.5">Tujuan &amp; Jadwal</th>
+                  <th class="px-5 py-3.5">Status</th>
+                  <th class="px-5 py-3.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-blue-50 text-xs">
+                ${items.map(r => {
+                  const b = getReservationBadge(r);
+                  return `
+                    <tr class="hover:bg-blue-50/40 transition">
+                      <td class="px-5 py-3.5">
+                        <p class="font-bold text-blue-950">${escapeHtml(getCarLabel(r.carId))}</p>
+                        <p class="text-[11px] text-blue-600/80">${escapeHtml(r.id)}</p>
+                      </td>
+                      <td class="px-5 py-3.5 font-semibold text-blue-950">${escapeHtml(getUserName(r.driverId))}</td>
+                      <td class="px-5 py-3.5">
+                        <p class="font-semibold text-blue-950">${escapeHtml(r.requesterName || '-')}</p>
+                        <p class="text-[11px] text-blue-700/80">${escapeHtml(r.purpose || '-')}</p>
+                      </td>
+                      <td class="px-5 py-3.5">
+                        <p class="font-semibold text-blue-950">${escapeHtml(r.destination || '-')}</p>
+                        <p class="text-[11px] text-blue-700/80">${formatDateID(r.startDate)} - ${formatDateID(r.endDate)}</p>
+                      </td>
+                      <td class="px-5 py-3.5">
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${b.cls}">${b.label}</span>
+                      </td>
+                      <td class="px-5 py-3.5 text-right">
+                        <button onclick="viewReservationDetail('${r.id}')" class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold transition">Detail</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPimpinanFilterBar(allActive) {
+      const statusFilter = state.pimpinanStatusFilter || 'all';
+      const standbyCount = allActive.filter(r => normalizeTaskStatus(r.status) === 'standby').length;
+      const bertugasCount = allActive.filter(r => normalizeTaskStatus(r.status) === 'bertugas').length;
+      const btnCls = (key) => statusFilter === key
+        ? 'bg-blue-600 text-white shadow-xs'
+        : 'bg-blue-50 text-blue-800 hover:bg-blue-100';
+
+      return `
+        <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="setPimpinanStatusFilter('all')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${btnCls('all')}">
+              Semua Aktif (${allActive.length})
+            </button>
+            <button onclick="setPimpinanStatusFilter('standby')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${btnCls('standby')}">
+              Standby (${standbyCount})
+            </button>
+            <button onclick="setPimpinanStatusFilter('bertugas')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${btnCls('bertugas')}">
+              Bertugas (${bertugasCount})
+            </button>
+          </div>
+          <div class="w-full lg:w-72">
+            <input id="pimpinan-search-input" type="text" value="${escapeHtml(state.searchQuery || '')}" oninput="updatePimpinanSearch(this.value, this.selectionStart)" placeholder="Cari driver, plat, tujuan, pemohon..." class="w-full px-3.5 py-2 rounded-xl border border-blue-200 text-xs outline-none focus:border-blue-600" />
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPimpinanDashboard() {
+      const u = state.user;
+      const allActive = getPimpinanActiveReservations();
+      const filtered = getFilteredPimpinanAssignments();
+      const standbyCount = allActive.filter(r => normalizeTaskStatus(r.status) === 'standby').length;
+      const bertugasCount = allActive.filter(r => normalizeTaskStatus(r.status) === 'bertugas').length;
+      const activeDrivers = state.data.users.filter(x => x.role === 'driver' && x.status === 'active').length;
+      const activeCars = state.data.cars.filter(c => c.status === 'active').length;
+
+      return `
+        <div class="space-y-6">
+          <div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-950 via-blue-900 to-indigo-900 text-white p-6 sm:p-8 shadow-lg">
+            <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
+              <div class="space-y-2">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/30 text-amber-200 text-[11px] font-bold uppercase tracking-wider">
+                  Panel Pimpinan &bull; Monitoring Penugasan
+                </span>
+                <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Selamat Datang, ${escapeHtml(u.name)}</h2>
+                <p class="text-xs sm:text-sm text-blue-100/90 max-w-2xl">
+                  Pantau profil akun Anda serta daftar penugasan kendaraan dinas yang sedang berstatus <strong>Standby</strong> dan <strong>Bertugas</strong> secara real-time.
+                </p>
+              </div>
+              <div class="flex flex-wrap gap-2.5 shrink-0">
+                <button onclick="navigate('pimpinan_assignments')" class="px-4 py-2.5 rounded-xl bg-white text-blue-950 hover:bg-blue-50 text-xs font-extrabold transition shadow-sm">
+                  Lihat Data Penugasan
+                </button>
+                <button onclick="navigate('pimpinan_profile')" class="px-4 py-2.5 rounded-xl bg-blue-800/80 hover:bg-blue-700 border border-blue-500/40 text-white text-xs font-bold transition">
+                  Edit Profil Saya
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white rounded-2xl border border-blue-100 p-4 shadow-xs">
+              <p class="text-[11px] font-bold text-blue-600/80 uppercase">Total Penugasan Aktif</p>
+              <p class="text-2xl sm:text-3xl font-extrabold text-blue-950 mt-1">${allActive.length}</p>
+              <p class="text-[11px] text-blue-700/70 mt-1">Standby + Bertugas</p>
+            </div>
+            <div class="bg-white rounded-2xl border border-sky-200 p-4 shadow-xs">
+              <p class="text-[11px] font-bold text-sky-700 uppercase">Status Standby</p>
+              <p class="text-2xl sm:text-3xl font-extrabold text-sky-800 mt-1">${standbyCount}</p>
+              <p class="text-[11px] text-sky-700/70 mt-1">Menunggu keberangkatan</p>
+            </div>
+            <div class="bg-white rounded-2xl border border-blue-200 p-4 shadow-xs">
+              <p class="text-[11px] font-bold text-blue-700 uppercase">Status Bertugas</p>
+              <p class="text-2xl sm:text-3xl font-extrabold text-blue-700 mt-1">${bertugasCount}</p>
+              <p class="text-[11px] text-blue-700/70 mt-1">Sedang dalam perjalanan</p>
+            </div>
+            <div class="bg-white rounded-2xl border border-blue-100 p-4 shadow-xs">
+              <p class="text-[11px] font-bold text-blue-600/80 uppercase">Armada &amp; Driver Aktif</p>
+              <p class="text-2xl sm:text-3xl font-extrabold text-blue-950 mt-1">${activeCars} / ${activeDrivers}</p>
+              <p class="text-[11px] text-blue-700/70 mt-1">Unit mobil / personil driver</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+            <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-extrabold text-blue-950">Profil Pimpinan</h3>
+                <button onclick="navigate('pimpinan_profile')" class="text-xs font-bold text-blue-600 hover:underline">Edit Profil</button>
+              </div>
+              <div class="flex items-center gap-3.5 pb-4 border-b border-blue-100">
+                <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white font-extrabold text-base flex items-center justify-center shrink-0">
+                  ${escapeHtml(u.name.slice(0, 2).toUpperCase())}
+                </div>
+                <div class="min-w-0">
+                  <p class="font-extrabold text-sm text-blue-950 truncate">${escapeHtml(u.name)}</p>
+                  <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${getRoleBadgeClass(u.role)}">${escapeHtml(getRoleLabel(u.role))}</span>
+                </div>
+              </div>
+              <div class="space-y-2.5 text-xs">
+                <div class="flex justify-between gap-2"><span class="text-blue-600/80">Email</span><span class="font-semibold text-blue-950 truncate">${escapeHtml(u.email || '-')}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-blue-600/80">NIP</span><span class="font-semibold text-blue-950">${escapeHtml(u.nip || '-')}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-blue-600/80">No. HP / WA</span><span class="font-semibold text-blue-950">${escapeHtml(u.phone || '-')}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-blue-600/80">Status Akun</span><span class="font-bold text-emerald-700">${u.status === 'active' ? 'Aktif' : 'Non-Aktif'}</span></div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-2 space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-base font-extrabold text-blue-950">Data Penugasan Aktif (Standby &amp; Bertugas)</h3>
+                  <p class="text-xs text-blue-700/80">Otomatis menyaring penugasan dengan status Standby dan Bertugas saja.</p>
+                </div>
+                <button onclick="navigate('pimpinan_assignments')" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition shrink-0">Layar Penuh &rarr;</button>
+              </div>
+              ${renderPimpinanFilterBar(allActive)}
+              ${renderPimpinanAssignmentList(filtered)}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPimpinanAssignments() {
+      const allActive = getPimpinanActiveReservations();
+      const filtered = getFilteredPimpinanAssignments();
+      return `
+        <div class="space-y-5">
+          <div class="bg-sky-50 border border-sky-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-extrabold text-blue-950">Monitoring Data Penugasan Kendaraan</h3>
+              <p class="text-xs text-blue-800/80 mt-0.5">Menampilkan data penugasan aktif berstatus <strong>Standby</strong> dan <strong>Bertugas</strong> (status Selesai &amp; Dibatalkan tidak ditampilkan).</p>
+            </div>
+            <span class="px-3 py-1 rounded-full bg-white border border-sky-200 text-xs font-bold text-blue-900 shrink-0">${filtered.length} Penugasan Ditampilkan</span>
+          </div>
+          ${renderPimpinanFilterBar(allActive)}
+          ${renderPimpinanAssignmentList(filtered)}
+        </div>
+      `;
     }
 
     /****************************************************************************
