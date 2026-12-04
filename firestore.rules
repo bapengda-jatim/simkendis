@@ -60,5 +60,11 @@ service cloud.firestore {
       allow create, update: if isSignedIn() && withinDocSizeLimit();
       allow delete: if isSignedIn();
     }
+
+    match /artifacts/{appId}/public/data/Attachments/{attId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && withinDocSizeLimit();
+      allow delete: if isSignedIn();
+    }
   }
 }
