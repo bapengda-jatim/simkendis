@@ -8,7 +8,10 @@ service cloud.firestore {
     }
 
     function withinDocSizeLimit() {
-      return request.resource.size < 850000;
+      return request.resource.data is map
+        && (!('attachmentUrl' in request.resource.data)
+            || !(request.resource.data.attachmentUrl is string)
+            || request.resource.data.attachmentUrl.size() < 750000);
     }
 
     // Koleksi publik untuk Portal Cek Ketersediaan Armada
