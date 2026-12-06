@@ -3495,9 +3495,93 @@ self.addEventListener('fetch', (event) => {
       if (!startDate || !endDate) return true;
       return !reservationsList.some(r => {
         if (ignoreResId && r.id === ignoreResId) return false;
-        if (r.carId !== carId || r.status === 'cancelled' || r.status === 'selesai' || r.status === 'completed') return false;
+        const norm = typeof normalizeTaskStatus === 'function'
+          ? normalizeTaskStatus(r.status)
+          : String(r.status || 'standby').toLowerCase();
+        if (r.carId !== carId || norm === 'cancelled' || norm === 'selesai') return false;
         return !(endDate < r.startDate || startDate > r.endDate);
       });
+    }
+
+    function getDriverActiveReservations(driverId, reservationsList = null, startDate = null, endDate = null, ignoreResId = null) {
+      const list = reservationsList || state.data.reservations || [];
+      return list.filter(r => {
+        if (!r || r.driverId !== driverId) return false;
+        if (ignoreResId && r.id === ignoreResId) return false;
+        const norm = typeof normalizeTaskStatus === 'function'
+          ? normalizeTaskStatus(r.status)
+          : String(r.status || 'standby').toLowerCase();
+        if (norm !== 'standby' && norm !== 'bertugas') return false;
+        if (startDate && endDate) {
+          return !(endDate < r.startDate || startDate > r.endDate);
+        }
+        return true;
+      });
+    }
+
+    function getDriverOperationalState(driver, startDate = null, endDate = null, ignoreResId = null, reservationsList = null) {
+      if (!driver || driver.status !== 'active') {
+        return {
+          code: 'inactive',
+          label: 'Non-Aktif',
+          cls: 'bg-red-100 text-red-700',
+          canAssign: false,
+          activeCount: 0,
+          blockingRes: null
+        };
+      }
+      const activeList = getDriverActiveReservations(driver.id, reservationsList, startDate, endDate, ignoreResId);
+      if (activeList.length > 0) {
+        const bertugasRes = activeList.find(r => {
+          const norm = typeof normalizeTaskStatus === 'function' ? normalizeTaskStatus(r.status) : String(r.status || '').toLowerCase();
+          return norm === 'bertugas';
+        });
+        const primary = bertugasRes || activeList[0];
+        if (bertugasRes) {
+          return {
+            code: 'bertugas',
+            label: 'Sedang Bertugas',
+            cls: 'bg-blue-100 text-blue-700',
+            canAssign: false,
+            activeCount: activeList.length,
+            blockingRes: primary
+          };
+        }
+        return {
+          code: 'standby',
+          label: 'Terjadwal Standby',
+          cls: 'bg-sky-100 text-sky-800',
+          canAssign: false,
+          activeCount: activeList.length,
+          blockingRes: primary
+        };
+      }
+      if (String(driver.availabilityStatus || 'tersedia').toLowerCase() === 'izin') {
+        return {
+          code: 'izin',
+          label: 'Izin / Off',
+          cls: 'bg-amber-100 text-amber-800',
+          canAssign: false,
+          activeCount: 0,
+          blockingRes: null
+        };
+      }
+      return {
+        code: 'tersedia',
+        label: 'Tersedia (Belum Tugas)',
+        cls: 'bg-emerald-100 text-emerald-700',
+        canAssign: true,
+        activeCount: 0,
+        blockingRes: null
+      };
+    }
+
+    function isDriverAvailable(driverId, startDate, endDate, reservationsList = null, ignoreResId = null, usersList = null) {
+      const users = usersList || state.data.users || [];
+      const driver = users.find(u => u.id === driverId && u.role === 'driver');
+      if (!driver) return false;
+      const opState = getDriverOperationalState(driver, startDate, endDate, ignoreResId, reservationsList);
+      return opState.canAssign;
     }
 
     function getReservationBadge(res) {
@@ -4523,6 +4607,7 @@ self.addEventListener('fetch', (event) => {
       const bertugasCount = reservations.filter(r => normalizeTaskStatus(r.status) === 'bertugas').length;
       const activeTrips = standbyCount + bertugasCount;
       const activeDrivers = users.filter(u => u.role === 'driver' && u.status === 'active').length;
+      const readyDrivers = users.filter(u => u.role === 'driver' && getDriverOperationalState(u).code === 'tersedia').length;
       const totalFuel = fuels.reduce((s, x) => s + Number(x.cost || 0), 0);
       const totalService = services.reduce((s, x) => s + Number(x.cost || 0), 0);
       const totalTax = taxes.reduce((s, x) => s + Number(x.amount || 0), 0);
@@ -4585,7 +4670,7 @@ self.addEventListener('fetch', (event) => {
                 <span class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-base group-hover:scale-105 transition">🧑‍✈️</span>
               </div>
               <p class="text-2xl font-extrabold text-emerald-700 mt-2">${activeDrivers} <span class="text-xs font-semibold text-slate-400">personel</span></p>
-              <p class="text-[11px] text-emerald-700 font-semibold mt-1">Kelola User &amp; Driver &rarr;</p>
+              <p class="text-[11px] text-emerald-700 font-semibold mt-1">${readyDrivers} Tersedia &bull; Kelola &rarr;</p>
             </button>
 
             <button type="button" onclick="navigate('admin_trips')" class="text-left bg-white p-4 sm:p-5 rounded-2xl border border-blue-100 hover:border-indigo-300 hover:shadow-sm transition group">
@@ -4768,40 +4853,114 @@ self.addEventListener('fetch', (event) => {
     }
 
     // 8.2 ADMIN: MANAJEMEN USER
+    async function changeDriverAvailabilityStatus(userId, nextMode) {
+      if (state.isSavingDriverStatus) return;
+      const u = state.data.users.find(x => x.id === userId && x.role === 'driver');
+      if (!u) return;
+
+      const activeTasks = getDriverActiveReservations(u.id, state.data.reservations);
+      if ((nextMode === 'izin' || nextMode === 'inactive') && activeTasks.length > 0) {
+        showToast(`Driver "${u.name}" masih memiliki ${activeTasks.length} penugasan aktif (Standby/Bertugas). Selesaikan atau pindahkan tugas terlebih dahulu.`, 'error');
+        renderApp();
+        return;
+      }
+
+      let nextStatus = 'active';
+      let nextAvailability = 'tersedia';
+      if (nextMode === 'inactive') {
+        nextStatus = 'inactive';
+        nextAvailability = u.availabilityStatus || 'tersedia';
+      } else if (nextMode === 'izin') {
+        nextStatus = 'active';
+        nextAvailability = 'izin';
+      }
+
+      state.isSavingDriverStatus = true;
+      try {
+        const record = { ...u, status: nextStatus, availabilityStatus: nextAvailability };
+        const res = await apiCall('saveRecord', { entity: 'Users', record });
+        const label = nextMode === 'inactive' ? 'Non-Aktif' : nextMode === 'izin' ? 'Aktif (Izin / Off)' : 'Aktif (Tersedia)';
+        showToast(res.ok ? `Status driver "${u.name}" diubah menjadi ${label}.` : res.message, res.ok ? 'success' : 'error');
+        if (res.ok) { await refreshAllData(); renderApp(); }
+      } finally {
+        state.isSavingDriverStatus = false;
+      }
+    }
+
+    function toggleUserAvailabilityField() {
+      const roleEl = document.getElementById('f-u-role');
+      const wrap = document.getElementById('f-u-availability-wrap');
+      if (!roleEl || !wrap) return;
+      if (roleEl.value === 'driver') wrap.classList.remove('hidden');
+      else wrap.classList.add('hidden');
+    }
+
     function renderAdminUsers() {
       const q = state.searchQuery.toLowerCase();
-      const list = state.data.users.filter(u =>
+      const allUsers = state.data.users || [];
+      const driverList = allUsers.filter(u => u.role === 'driver');
+      const readyDriverCount = driverList.filter(u => getDriverOperationalState(u).code === 'tersedia').length;
+      const busyDriverCount = driverList.filter(u => {
+        const c = getDriverOperationalState(u).code;
+        return c === 'bertugas' || c === 'standby';
+      }).length;
+      const offDriverCount = driverList.filter(u => getDriverOperationalState(u).code === 'izin').length;
+
+      const list = allUsers.filter(u =>
         u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || (u.nip || '').toLowerCase().includes(q)
       );
       return `
         <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
-          <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <input type="text" value="${escapeHtml(state.searchQuery)}" oninput="state.searchQuery=this.value;renderApp()" placeholder="Cari nama, email, atau NIP..." class="px-4 py-2.5 rounded-xl border border-blue-200 text-sm w-full sm:w-72 outline-none focus:border-blue-600" />
-            <button onclick="openUserForm()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-sm font-bold transition shadow-xs">+ Tambah User</button>
+          <div class="p-4 sm:p-5 border-b border-blue-100 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <input type="text" value="${escapeHtml(state.searchQuery)}" oninput="state.searchQuery=this.value;renderApp()" placeholder="Cari nama, email, atau NIP..." class="px-4 py-2.5 rounded-xl border border-blue-200 text-sm w-full sm:w-72 outline-none focus:border-blue-600" />
+              <button onclick="openUserForm()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-sm font-bold transition shadow-xs">+ Tambah User</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+              <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700">Driver Tersedia (Belum Tugas): ${readyDriverCount}</span>
+              <span class="px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700">Driver Bertugas / Standby: ${busyDriverCount}</span>
+              <span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800">Driver Izin / Off: ${offDriverCount}</span>
+            </div>
           </div>
 
           <div class="divide-y divide-blue-50 md:hidden">
-            ${list.map(u => `
-              <div class="p-4 space-y-2.5">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <p class="font-bold text-blue-950 text-sm truncate">${escapeHtml(u.name)}</p>
-                    <p class="text-xs text-slate-500 truncate">${escapeHtml(u.email)}</p>
+            ${list.map(u => {
+              const isDriver = u.role === 'driver';
+              const opState = isDriver ? getDriverOperationalState(u) : null;
+              const selectVal = isDriver ? (u.status !== 'active' ? 'inactive' : (u.availabilityStatus === 'izin' ? 'izin' : 'tersedia')) : '';
+              return `
+                <div class="p-4 space-y-2.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="font-bold text-blue-950 text-sm truncate">${escapeHtml(u.name)}</p>
+                      <p class="text-xs text-slate-500 truncate">${escapeHtml(u.email)}</p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase ${getRoleBadgeClass(u.role)}">${escapeHtml(getRoleLabel(u.role))}</span>
+                      ${isDriver
+                        ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${opState.cls}">${escapeHtml(opState.label)}</span>`
+                        : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${u.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${u.status === 'active' ? 'Aktif' : 'Non-Aktif'}</span>`}
+                    </div>
                   </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase ${getRoleBadgeClass(u.role)}">${escapeHtml(getRoleLabel(u.role))}</span>
-                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${u.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${u.status === 'active' ? 'Aktif' : 'Non-Aktif'}</span>
+                  <p class="text-xs text-slate-500">WA: ${escapeHtml(u.phone || '-')} &bull; NIP: ${escapeHtml(u.nip || '-')}</p>
+                  ${isDriver && opState.activeCount === 0 ? `
+                    <div>
+                      <select onchange="changeDriverAvailabilityStatus('${u.id}', this.value)" class="w-full px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50/50 text-xs font-bold text-blue-950 outline-none">
+                        <option value="tersedia" ${selectVal === 'tersedia' ? 'selected' : ''}>Status: Aktif &bull; Tersedia</option>
+                        <option value="izin" ${selectVal === 'izin' ? 'selected' : ''}>Status: Aktif &bull; Izin / Off</option>
+                        <option value="inactive" ${selectVal === 'inactive' ? 'selected' : ''}>Status: Non-Aktif</option>
+                      </select>
+                    </div>
+                  ` : ''}
+                  <div class="flex flex-wrap gap-1.5 pt-1">
+                    <button onclick="viewUserDetail('${u.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700">Detail</button>
+                    <button onclick="openUserForm('${u.id}')" class="flex-1 py-1.5 rounded-lg bg-blue-50 text-xs font-semibold text-blue-700">Edit</button>
+                    ${!isDriver ? `<button onclick="toggleEntityStatus('Users','${u.id}')" class="flex-1 py-1.5 rounded-lg bg-sky-50 text-xs font-semibold text-sky-700">${u.status === 'active' ? 'Non-Aktif' : 'Aktifkan'}</button>` : ''}
+                    ${u.id !== state.user.id ? `<button onclick="deleteEntity('Users','${u.id}','user ${escapeHtml(u.name)}')" class="py-1.5 px-2.5 rounded-lg bg-red-50 text-xs font-semibold text-red-600">Hapus</button>` : ''}
                   </div>
                 </div>
-                <p class="text-xs text-slate-500">WA: ${escapeHtml(u.phone || '-')} &bull; NIP: ${escapeHtml(u.nip || '-')}</p>
-                <div class="flex flex-wrap gap-1.5 pt-1">
-                  <button onclick="viewUserDetail('${u.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700">Detail</button>
-                  <button onclick="openUserForm('${u.id}')" class="flex-1 py-1.5 rounded-lg bg-blue-50 text-xs font-semibold text-blue-700">Edit</button>
-                  <button onclick="toggleEntityStatus('Users','${u.id}')" class="flex-1 py-1.5 rounded-lg bg-sky-50 text-xs font-semibold text-sky-700">${u.status === 'active' ? 'Non-Aktif' : 'Aktifkan'}</button>
-                  ${u.id !== state.user.id ? `<button onclick="deleteEntity('Users','${u.id}','user ${escapeHtml(u.name)}')" class="py-1.5 px-2.5 rounded-lg bg-red-50 text-xs font-semibold text-red-600">Hapus</button>` : ''}
-                </div>
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
 
           <div class="hidden md:block overflow-x-auto">
@@ -4816,26 +4975,45 @@ self.addEventListener('fetch', (event) => {
                 </tr>
               </thead>
               <tbody class="divide-y divide-blue-50">
-                ${list.map(u => `
-                  <tr class="hover:bg-blue-50/40">
-                    <td class="px-5 py-3.5">
-                      <p class="font-bold text-blue-950">${escapeHtml(u.name)}</p>
-                      <p class="text-xs text-slate-400">${escapeHtml(u.email)}</p>
-                    </td>
-                    <td class="px-5 py-3.5"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${getRoleBadgeClass(u.role)}">${escapeHtml(getRoleLabel(u.role))}</span></td>
-                    <td class="px-5 py-3.5 text-xs text-slate-600">
-                      <p>${escapeHtml(u.phone || '-')}</p>
-                      <p class="text-slate-400">NIP: ${escapeHtml(u.nip || '-')}</p>
-                    </td>
-                    <td class="px-5 py-3.5"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${u.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${u.status === 'active' ? 'Aktif' : 'Non-Aktif'}</span></td>
-                    <td class="px-5 py-3.5 text-right space-x-1 whitespace-nowrap">
-                      <button onclick="viewUserDetail('${u.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700">Detail</button>
-                      <button onclick="openUserForm('${u.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700">Edit</button>
-                      <button onclick="toggleEntityStatus('Users','${u.id}')" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-700">${u.status === 'active' ? 'Non-Aktif' : 'Aktifkan'}</button>
-                      ${u.id !== state.user.id ? `<button onclick="deleteEntity('Users','${u.id}','user ${escapeHtml(u.name)}')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600">Hapus</button>` : ''}
-                    </td>
-                  </tr>
-                `).join('')}
+                ${list.map(u => {
+                  const isDriver = u.role === 'driver';
+                  const opState = isDriver ? getDriverOperationalState(u) : null;
+                  const selectVal = isDriver ? (u.status !== 'active' ? 'inactive' : (u.availabilityStatus === 'izin' ? 'izin' : 'tersedia')) : '';
+                  return `
+                    <tr class="hover:bg-blue-50/40">
+                      <td class="px-5 py-3.5">
+                        <p class="font-bold text-blue-950">${escapeHtml(u.name)}</p>
+                        <p class="text-xs text-slate-400">${escapeHtml(u.email)}</p>
+                      </td>
+                      <td class="px-5 py-3.5"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${getRoleBadgeClass(u.role)}">${escapeHtml(getRoleLabel(u.role))}</span></td>
+                      <td class="px-5 py-3.5 text-xs text-slate-600">
+                        <p>${escapeHtml(u.phone || '-')}</p>
+                        <p class="text-slate-400">NIP: ${escapeHtml(u.nip || '-')}</p>
+                      </td>
+                      <td class="px-5 py-3.5">
+                        ${isDriver ? `
+                          <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${opState.cls}">${escapeHtml(opState.label)}</span>
+                          ${opState.activeCount > 0 ? `<p class="text-[11px] text-slate-400 mt-1">${opState.activeCount} tugas aktif</p>` : ''}
+                        ` : `
+                          <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${u.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${u.status === 'active' ? 'Aktif' : 'Non-Aktif'}</span>
+                        `}
+                      </td>
+                      <td class="px-5 py-3.5 text-right space-x-1 whitespace-nowrap">
+                        ${isDriver && opState.activeCount === 0 ? `
+                          <select onchange="changeDriverAvailabilityStatus('${u.id}', this.value)" aria-label="Ubah Status Driver" class="px-2.5 py-1 rounded-lg border border-blue-200 bg-sky-50 text-xs font-semibold text-blue-900 outline-none cursor-pointer">
+                            <option value="tersedia" ${selectVal === 'tersedia' ? 'selected' : ''}>Aktif &bull; Tersedia</option>
+                            <option value="izin" ${selectVal === 'izin' ? 'selected' : ''}>Aktif &bull; Izin / Off</option>
+                            <option value="inactive" ${selectVal === 'inactive' ? 'selected' : ''}>Non-Aktif</option>
+                          </select>
+                        ` : ''}
+                        <button onclick="viewUserDetail('${u.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700">Detail</button>
+                        <button onclick="openUserForm('${u.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700">Edit</button>
+                        ${!isDriver ? `<button onclick="toggleEntityStatus('Users','${u.id}')" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-700">${u.status === 'active' ? 'Non-Aktif' : 'Aktifkan'}</button>` : ''}
+                        ${u.id !== state.user.id ? `<button onclick="deleteEntity('Users','${u.id}','user ${escapeHtml(u.name)}')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600">Hapus</button>` : ''}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -4844,7 +5022,9 @@ self.addEventListener('fetch', (event) => {
     }
 
     function openUserForm(id = null) {
-      const u = id ? state.data.users.find(x => x.id === id) : { name: '', email: '', password: '', role: 'driver', phone: '', nip: '', status: 'active' };
+      const u = id ? state.data.users.find(x => x.id === id) : { name: '', email: '', password: '', role: 'driver', phone: '', nip: '', status: 'active', availabilityStatus: 'tersedia' };
+      const isDriver = u.role === 'driver';
+      const currentMode = u.status !== 'active' ? 'inactive' : (u.availabilityStatus === 'izin' ? 'izin' : 'tersedia');
       openModal(id ? 'Edit Data User' : 'Tambah User Baru', `
         <form onsubmit="saveUserForm(event, '${id || ''}')" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -4853,10 +5033,18 @@ self.addEventListener('fetch', (event) => {
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Password ${id ? '(Kosongkan jika tetap)' : ''}</label><input id="f-u-pass" type="password" ${id ? '' : 'required'} class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div>
               <label class="block text-xs font-bold text-blue-950 mb-1">Role</label>
-              <select id="f-u-role" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+              <select id="f-u-role" onchange="toggleUserAvailabilityField()" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
                 <option value="driver" ${u.role === 'driver' ? 'selected' : ''}>Driver</option>
                 <option value="pimpinan" ${u.role === 'pimpinan' ? 'selected' : ''}>Pimpinan</option>
                 <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin Pusat</option>
+              </select>
+            </div>
+            <div id="f-u-availability-wrap" class="sm:col-span-2 ${isDriver ? '' : 'hidden'}">
+              <label class="block text-xs font-bold text-blue-950 mb-1">Status Ketersediaan Driver</label>
+              <select id="f-u-availability" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+                <option value="tersedia" ${currentMode === 'tersedia' ? 'selected' : ''}>Aktif &bull; Tersedia (Siap Ditugaskan)</option>
+                <option value="izin" ${currentMode === 'izin' ? 'selected' : ''}>Aktif &bull; Izin / Off (Belum Bisa Ditugaskan)</option>
+                <option value="inactive" ${currentMode === 'inactive' ? 'selected' : ''}>Non-Aktif (Akun Dimatikan)</option>
               </select>
             </div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">No. HP / WhatsApp</label><input id="f-u-phone" value="${escapeHtml(u.phone)}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
@@ -4872,32 +5060,70 @@ self.addEventListener('fetch', (event) => {
 
     async function saveUserForm(e, id) {
       e.preventDefault();
+      if (state.isSavingUserForm) return;
       const existing = id ? state.data.users.find(x => x.id === id) : {};
-      const passInput = document.getElementById('f-u-pass').value;
-      const record = {
-        ...existing,
-        id: id || '',
-        name: document.getElementById('f-u-name').value.trim(),
-        email: document.getElementById('f-u-email').value.trim(),
-        password: passInput || existing.password || '123456',
-        role: document.getElementById('f-u-role').value,
-        phone: document.getElementById('f-u-phone').value.trim(),
-        nip: document.getElementById('f-u-nip').value.trim(),
-        status: existing.status || 'active',
-        authMethod: existing.authMethod || 'manual'
-      };
-      const res = await apiCall('saveRecord', { entity: 'Users', record });
-      showToast(res.message, res.ok ? 'success' : 'error');
-      if (res.ok) { closeModal(); await refreshAllData(); renderApp(); }
+      const emailNorm = document.getElementById('f-u-email').value.trim().toLowerCase();
+      const duplicateEmail = (state.data.users || []).find(x => x.id !== id && String(x.email || '').trim().toLowerCase() === emailNorm);
+      if (duplicateEmail) {
+        showToast(`Email "${emailNorm}" sudah terdaftar atas nama ${duplicateEmail.name}.`, 'error');
+        return;
+      }
+
+      const roleVal = document.getElementById('f-u-role').value;
+      const availMode = document.getElementById('f-u-availability')?.value || 'tersedia';
+      let nextStatus = existing.status || 'active';
+      let nextAvailability = existing.availabilityStatus || 'tersedia';
+
+      if (roleVal === 'driver') {
+        const activeTasks = id ? getDriverActiveReservations(id, state.data.reservations) : [];
+        if ((availMode === 'izin' || availMode === 'inactive') && activeTasks.length > 0) {
+          showToast(`Driver masih memiliki ${activeTasks.length} penugasan aktif (Standby/Bertugas). Selesaikan tugas terlebih dahulu.`, 'error');
+          return;
+        }
+        if (availMode === 'inactive') {
+          nextStatus = 'inactive';
+        } else if (availMode === 'izin') {
+          nextStatus = 'active';
+          nextAvailability = 'izin';
+        } else {
+          nextStatus = 'active';
+          nextAvailability = 'tersedia';
+        }
+      }
+
+      state.isSavingUserForm = true;
+      try {
+        const passInput = document.getElementById('f-u-pass').value;
+        const record = {
+          ...existing,
+          id: id || '',
+          name: document.getElementById('f-u-name').value.trim(),
+          email: emailNorm,
+          password: passInput || existing.password || '123456',
+          role: roleVal,
+          phone: document.getElementById('f-u-phone').value.trim(),
+          nip: document.getElementById('f-u-nip').value.trim(),
+          status: nextStatus,
+          availabilityStatus: roleVal === 'driver' ? nextAvailability : '',
+          authMethod: existing.authMethod || 'manual'
+        };
+        const res = await apiCall('saveRecord', { entity: 'Users', record });
+        showToast(res.message, res.ok ? 'success' : 'error');
+        if (res.ok) { closeModal(); await refreshAllData(); renderApp(); }
+      } finally {
+        state.isSavingUserForm = false;
+      }
     }
 
     function viewUserDetail(id) {
       const u = state.data.users.find(x => x.id === id);
       if (!u) return;
+      const opState = u.role === 'driver' ? getDriverOperationalState(u) : null;
+      const statusDisplay = opState ? opState.label : (u.status === 'active' ? 'Aktif' : 'Non-Aktif');
       openModal('Detail Data User', `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-blue-50/60 border border-blue-100 text-sm">
           <div><span class="text-xs text-blue-600/80">Nama Lengkap</span><p class="font-bold text-blue-950">${escapeHtml(u.name)}</p></div>
-          <div><span class="text-xs text-blue-600/80">Role / Status</span><p class="font-bold uppercase text-blue-950">${escapeHtml(getRoleLabel(u.role))} &bull; ${u.status === 'active' ? 'Aktif' : 'Non-Aktif'}</p></div>
+          <div><span class="text-xs text-blue-600/80">Role / Status</span><p class="font-bold uppercase text-blue-950">${escapeHtml(getRoleLabel(u.role))} &bull; ${escapeHtml(statusDisplay)}</p></div>
           <div><span class="text-xs text-blue-600/80">Email</span><p class="font-semibold">${escapeHtml(u.email)}</p></div>
           <div><span class="text-xs text-blue-600/80">No. HP / WA</span><p class="font-semibold">${escapeHtml(u.phone || '-')}</p></div>
           <div><span class="text-xs text-blue-600/80">NIP</span><p class="font-semibold">${escapeHtml(u.nip || '-')}</p></div>
@@ -5196,16 +5422,17 @@ self.addEventListener('fetch', (event) => {
 
     function openAdminReservationForm(presetGuestId = null, editResId = null) {
       const editingRes = editResId ? state.data.reservations.find(r => r.id === editResId) : null;
+      const startDefault = editingRes ? editingRes.startDate : getDateOffset(0);
+      const endDefault = editingRes ? editingRes.endDate : getDateOffset(1);
       const drivers = state.data.users.filter(u => u.role === 'driver' && (u.status === 'active' || (editingRes && u.id === editingRes.driverId)));
       const selectableCars = state.data.cars.filter(c => c.status === 'active' || (editingRes && c.id === editingRes.carId));
       const guests = state.data.guests || [];
       const presetGuest = editingRes
         ? { id: editingRes.guestId || '', name: editingRes.guestName || '', detailSummary: editingRes.guestDetail || '' }
         : (presetGuestId ? guests.find(g => g.id === presetGuestId) : null);
-      const startDefault = editingRes ? editingRes.startDate : getDateOffset(0);
-      const endDefault = editingRes ? editingRes.endDate : getDateOffset(1);
-      const currentStatus = editingRes ? String(editingRes.status || 'standby').toLowerCase() : 'standby';
-      const initialDriver = editingRes ? drivers.find(d => d.id === editingRes.driverId) : drivers[0];
+      const currentStatus = editingRes ? normalizeTaskStatus(editingRes.status) : 'standby';
+      const firstAvailDriver = drivers.find(d => getDriverOperationalState(d, startDefault, endDefault, editResId || null).canAssign) || drivers[0];
+      const initialDriver = editingRes ? drivers.find(d => d.id === editingRes.driverId) : firstAvailDriver;
       const hasTransitInfo = Boolean(
         editingRes && (editingRes.airlineName || editingRes.departureTime || editingRes.arrivalTime || isTransitHubLocation(editingRes.pickupLocation))
       );
@@ -5240,7 +5467,12 @@ self.addEventListener('fetch', (event) => {
               <div>
                 <label class="block text-xs font-bold text-blue-950 mb-1">Pilih Driver Ditugaskan *</label>
                 <select id="ar-driver" required onchange="updateSelectedDriverPreview()" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 bg-white text-sm outline-none focus:border-blue-600">
-                  ${drivers.length === 0 ? '<option value="">Tidak ada driver aktif</option>' : drivers.map(d => `<option value="${d.id}" ${editingRes && editingRes.driverId === d.id ? 'selected' : ''}>${escapeHtml(d.name)} ${d.phone ? '(WA: ' + escapeHtml(d.phone) + ')' : ''}</option>`).join('')}
+                  ${drivers.length === 0 ? '<option value="">Tidak ada driver aktif</option>' : drivers.map(d => {
+                    const op = getDriverOperationalState(d, startDefault, endDefault, editResId || null);
+                    const isSelected = editingRes ? editingRes.driverId === d.id : (initialDriver && initialDriver.id === d.id);
+                    const allowChoice = op.canAssign || (editingRes && editingRes.driverId === d.id);
+                    return `<option value="${d.id}" ${isSelected ? 'selected' : ''} ${allowChoice ? '' : 'disabled'}>${escapeHtml(d.name)} ${d.phone ? '(WA: ' + escapeHtml(d.phone) + ')' : ''} [${escapeHtml(op.label)}]</option>`;
+                  }).join('')}
                 </select>
                 <p id="ar-driver-wa-badge" class="mt-1 ${initialDriver && initialDriver.phone ? 'text-[11px] font-bold text-emerald-700' : 'text-[11px] font-bold text-amber-700'}">
                   ${initialDriver
@@ -5644,21 +5876,37 @@ self.addEventListener('fetch', (event) => {
     }
 
     function refreshAdminCarOptions(ignoreResId = '') {
-      const start = document.getElementById('ar-start')?.value;
-      const end = document.getElementById('ar-end')?.value;
+      const start = parseDateIDToISO(document.getElementById('ar-start-txt')?.value) || document.getElementById('ar-start')?.value;
+      const end = parseDateIDToISO(document.getElementById('ar-end-txt')?.value) || document.getElementById('ar-end')?.value;
       const select = document.getElementById('ar-car');
-      if (!select) return;
       const editingRes = ignoreResId ? state.data.reservations.find(r => r.id === ignoreResId) : null;
-      const currentSelected = select.value;
-      const selectableCars = state.data.cars.filter(c => c.status === 'active' || (editingRes && c.id === editingRes.carId));
-      select.innerHTML = selectableCars.map(c => {
-        const avail = isCarAvailable(c.id, start, end, state.data.reservations, ignoreResId || null);
-        return `<option value="${c.id}" ${currentSelected === c.id ? 'selected' : ''} ${avail ? '' : 'disabled'}>${escapeHtml(c.plate)} - ${escapeHtml(c.brand)} ${escapeHtml(c.model)} ${avail ? '(Tersedia)' : '(Sedang Dipesan)'}</option>`;
-      }).join('');
+      if (select) {
+        const currentSelected = select.value;
+        const selectableCars = state.data.cars.filter(c => c.status === 'active' || (editingRes && c.id === editingRes.carId));
+        select.innerHTML = selectableCars.map(c => {
+          const avail = isCarAvailable(c.id, start, end, state.data.reservations, ignoreResId || null);
+          return `<option value="${c.id}" ${currentSelected === c.id ? 'selected' : ''} ${avail ? '' : 'disabled'}>${escapeHtml(c.plate)} - ${escapeHtml(c.brand)} ${escapeHtml(c.model)} ${avail ? '(Tersedia)' : '(Sedang Dipesan)'}</option>`;
+        }).join('');
+      }
+
+      const driverSelect = document.getElementById('ar-driver');
+      if (driverSelect) {
+        const currentDriver = driverSelect.value;
+        const drivers = state.data.users.filter(u => u.role === 'driver' && (u.status === 'active' || (editingRes && u.id === editingRes.driverId)));
+        driverSelect.innerHTML = drivers.length === 0
+          ? '<option value="">Tidak ada driver aktif</option>'
+          : drivers.map(d => {
+              const op = getDriverOperationalState(d, start, end, ignoreResId || null);
+              const allowChoice = op.canAssign || (editingRes && editingRes.driverId === d.id);
+              return `<option value="${d.id}" ${currentDriver === d.id ? 'selected' : ''} ${allowChoice ? '' : 'disabled'}>${escapeHtml(d.name)} ${d.phone ? '(WA: ' + escapeHtml(d.phone) + ')' : ''} [${escapeHtml(op.label)}]</option>`;
+            }).join('');
+        updateSelectedDriverPreview();
+      }
     }
 
     async function saveAdminReservationForm(e, editResId = '') {
       e.preventDefault();
+      if (state.isSavingReservation) return;
       const existing = editResId ? state.data.reservations.find(r => r.id === editResId) : null;
       const startDate = parseDateIDToISO(document.getElementById('ar-start-txt')?.value) || document.getElementById('ar-start')?.value;
       const endDate = parseDateIDToISO(document.getElementById('ar-end-txt')?.value) || document.getElementById('ar-end')?.value;
@@ -5676,10 +5924,42 @@ self.addEventListener('fetch', (event) => {
         showToast('Pastikan driver dan mobil yang tersedia telah dipilih.', 'error');
         return;
       }
-      if (!isCarAvailable(carId, startDate, endDate, state.data.reservations, editResId || null)) {
-        showToast('Mobil tersebut sedang dipesan pada tanggal yang dipilih.', 'error');
-        return;
+      const nextStatus = existing
+        ? normalizeTaskStatus(document.getElementById('ar-status')?.value || existing.status || 'standby')
+        : 'standby';
+
+      if (nextStatus === 'standby' || nextStatus === 'bertugas') {
+        if (!isCarAvailable(carId, startDate, endDate, state.data.reservations, editResId || null)) {
+          showToast('Mobil tersebut sedang dipesan pada tanggal yang dipilih.', 'error');
+          return;
+        }
+        const driverObjCheck = state.data.users.find(u => u.id === driverId && u.role === 'driver');
+        const driverOp = getDriverOperationalState(driverObjCheck, startDate, endDate, editResId || null);
+        if (!driverOp.canAssign) {
+          showToast(`Driver tidak dapat ditugaskan (${driverOp.label}). Pilih driver lain yang berstatus Tersedia.`, 'error');
+          return;
+        }
       }
+
+      const guestNameCheck = document.getElementById('ar-guest').value.trim().toLowerCase();
+      if (!editResId) {
+        const duplicateRes = (state.data.reservations || []).find(r => {
+          const norm = normalizeTaskStatus(r.status);
+          return (norm === 'standby' || norm === 'bertugas') &&
+            r.carId === carId &&
+            r.driverId === driverId &&
+            r.startDate === startDate &&
+            r.endDate === endDate &&
+            String(r.guestName || '').trim().toLowerCase() === guestNameCheck;
+        });
+        if (duplicateRes) {
+          showToast(`Penugasan serupa (${duplicateRes.id}) sudah tercatat. Hindari penyimpanan ganda.`, 'error');
+          return;
+        }
+      }
+
+      state.isSavingReservation = true;
+      try {
       const car = state.data.cars.find(c => c.id === carId);
       const driverObj = state.data.users.find(u => u.id === driverId);
       const typedDriverWA = normalizePhoneWA(document.getElementById('ar-driver-wa')?.value || '');
@@ -5708,10 +5988,6 @@ self.addEventListener('fetch', (event) => {
           if (guestRes.ok && guestRes.record) guestId = guestRes.record.id;
         }
       }
-
-      const nextStatus = existing
-        ? (document.getElementById('ar-status')?.value || existing.status || 'standby')
-        : 'standby';
 
       const pickupLocation = document.getElementById('ar-pickup').value.trim();
       const airportActive = document.getElementById('ar-is-airport')?.checked || isTransitHubLocation(pickupLocation);
@@ -5763,6 +6039,9 @@ self.addEventListener('fetch', (event) => {
 
       renderApp();
       showAssignmentSentModal(savedRecord, waInfo, Boolean(editResId));
+      } finally {
+        state.isSavingReservation = false;
+      }
     }
 
     function showAssignmentSentModal(resRecord, waInfo, isEdit = false) {
@@ -7699,6 +7978,23 @@ self.addEventListener('fetch', (event) => {
     async function updateDriverTaskStatus(id, newStatus) {
       const r = state.data.reservations.find(x => x.id === id);
       if (!r) return;
+      const normNew = normalizeTaskStatus(newStatus);
+      if (normNew === 'standby' || normNew === 'bertugas') {
+        if (!isCarAvailable(r.carId, r.startDate, r.endDate, state.data.reservations, r.id)) {
+          showToast('Tidak dapat mengaktifkan status: kendaraan bentrok dengan reservasi lain pada tanggal tersebut.', 'error');
+          renderApp();
+          return;
+        }
+        const drv = (state.data.users || []).find(u => u.id === r.driverId && u.role === 'driver');
+        if (drv) {
+          const op = getDriverOperationalState(drv, r.startDate, r.endDate, r.id);
+          if (!op.canAssign) {
+            showToast(`Tidak dapat mengaktifkan status: driver sedang ${op.label}.`, 'error');
+            renderApp();
+            return;
+          }
+        }
+      }
       const today = getDateOffset(0);
       const patch = {
         ...r,
@@ -8093,6 +8389,16 @@ self.addEventListener('fetch', (event) => {
      * 10. SHARED ENTITY ACTIONS (TOGGLE STATUS & DELETE)
      ****************************************************************************/
     async function toggleEntityStatus(entity, id) {
+      if (entity === 'Users') {
+        const u = (state.data.users || []).find(x => x.id === id);
+        if (u && u.role === 'driver' && u.status === 'active') {
+          const activeTasks = getDriverActiveReservations(u.id, state.data.reservations);
+          if (activeTasks.length > 0) {
+            showToast(`Driver "${u.name}" masih memiliki ${activeTasks.length} penugasan aktif (Standby/Bertugas). Selesaikan tugas terlebih dahulu.`, 'error');
+            return;
+          }
+        }
+      }
       const res = await apiCall('toggleStatus', { entity, id });
       showToast(res.message, res.ok ? 'success' : 'error');
       if (res.ok) { await refreshAllData(); renderApp(); }
