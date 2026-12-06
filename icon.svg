@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="512" height="512" role="img" aria-label="Logo SIMKENDIS - Badan Penghubung Daerah Provinsi Jawa Timur">
+  <defs>
+    <path id="bapengda-top-arc" d="M 37,150 A 113,113 0 1,1 263,150" />
+    <path id="bapengda-bot-arc" d="M 22,150 A 128,128 0 0,0 278,150" />
+    <path id="bapengda-motto-arc" d="M 32,233 Q 110,257 188,233" />
+  </defs>
+  <circle cx="150" cy="150" r="147" fill="#0284c7" stroke="#0f172a" stroke-width="2" />
+  <circle cx="150" cy="150" r="141" fill="#031d49" />
+  <circle cx="150" cy="150" r="98" fill="#031d49" stroke="#d8f3ff" stroke-width="2.6" />
+  <text font-family="Arial, sans-serif" font-weight="800" font-size="19.5" fill="#ffffff" letter-spacing="1.1">
+    <textPath href="#bapengda-top-arc" startOffset="50%" text-anchor="middle">BADAN PENGHUBUNG DAERAH</textPath>
+  </text>
+  <text font-family="Arial, sans-serif" font-weight="800" font-size="19.5" fill="#ffffff" letter-spacing="1.5">
+    <textPath href="#bapengda-bot-arc" startOffset="50%" text-anchor="middle">PROVINSI JAWA TIMUR</textPath>
+  </text>
+  <circle cx="29" cy="150" r="5.5" fill="#ffffff" />
+  <circle cx="271" cy="150" r="5.5" fill="#ffffff" />
+  <g fill="#dff4fd" opacity="0.96">
+    <path d="M 66,154 L 73,137 L 86,129 L 101,121 L 119,121 L 135,117 L 154,119 L 166,128 L 169,142 L 182,148 L 201,146 L 221,144 L 233,149 L 235,167 L 225,184 L 208,186 L 190,180 L 170,178 L 150,182 L 128,182 L 105,178 L 83,174 L 68,166 Z" />
+    <path d="M 173,115 C 185,111 205,110 222,114 C 228,116 229,122 221,124 C 206,126 186,126 174,122 C 170,120 170,117 173,115 Z" />
+    <circle cx="234" cy="118" r="2.2" />
+    <circle cx="239" cy="121" r="1.6" />
+  </g>
+  <g transform="translate(103.8, 70) scale(0.42)">
+    <path d="M110 8 C132 8 148 22 172 26 C188 29 200 36 204 46 L204 148 C204 196 164 226 110 242 C56 226 16 196 16 148 L16 46 C20 36 32 29 48 26 C72 22 88 8 110 8 Z" fill="#383530" stroke="#1e1b18" stroke-width="2.5"/>
+    <path d="M110 14 C130 14 146 27 170 31 C184 33 194 39 197 48 L197 147 C197 191 160 219 110 234 C60 219 23 191 23 147 L23 48 C26 39 36 33 50 31 C74 27 90 14 110 14 Z" fill="#ffffff"/>
+    <path d="M110 18 C129 18 144 30 168 34 C181 36 190 42 193 50 L193 146 C193 188 158 214 110 229 C62 214 27 188 27 146 L27 50 C30 42 39 36 52 34 C76 30 91 18 110 18 Z" fill="#00aeef" stroke="#1e1b18" stroke-width="1.8"/>
+    <path d="M84 134 C74 128 74 114 82 106 C76 96 78 82 88 76 C80 64 82 46 92 36 C98 28 104 20 110 18 C116 20 122 28 128 36 C138 46 140 64 132 76 C142 82 144 96 138 106 C146 114 146 128 136 134 Z" fill="#ffffff" stroke="#1e1b18" stroke-width="1.5"/>
+    <path d="M56 156 L92 92 L128 92 L164 156 Z" fill="#4e341b" stroke="#1e1b18" stroke-width="1.6"/>
+    <path d="M84 156 L84 82 L94 82 L94 156 Z M76 156 L76 118 L84 118 L84 156 Z M79 118 L79 102 L84 102 L84 118 Z" fill="#d1d3d4" stroke="#1e1b18" stroke-width="1.4"/>
+    <path d="M136 156 L136 82 L126 82 L126 156 Z M144 156 L144 118 L136 118 L136 156 Z M141 118 L141 102 L136 102 L136 118 Z" fill="#d1d3d4" stroke="#1e1b18" stroke-width="1.4"/>
+    <path d="M27 154 L193 154 C190 189 156 214 110 229 C64 214 30 189 27 154 Z" fill="#13a538" stroke="#1e1b18" stroke-width="1.6"/>
+    <path d="M62 162 C82 156 96 148 110 148 C124 148 138 156 158 162 L152 174 L68 174 Z" fill="#fff200" stroke="#1e1b18" stroke-width="1.4"/>
+    <path d="M66 170 L154 170 C148 188 132 198 110 202 C88 198 72 188 66 170 Z" fill="#0095da" stroke="#1e1b18" stroke-width="1.4"/>
+    <path d="M76 177 Q85 174 94 177 T112 177 T130 177 T144 177" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M80 184 Q89 181 98 184 T116 184 T134 184 T140 184" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M86 191 Q95 188 104 191 T122 191 T134 191" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M110 54 L117 68 L119 154 L126 168 L94 168 L101 154 L103 68 Z" fill="#ffffff" stroke="#1e1b18" stroke-width="1.6"/>
+    <line x1="107" y1="72" x2="106" y2="154" stroke="#64748b" stroke-width="1"/>
+    <line x1="110" y1="68" x2="110" y2="154" stroke="#64748b" stroke-width="1"/>
+    <line x1="113" y1="72" x2="114" y2="154" stroke="#64748b" stroke-width="1"/>
+    <polygon points="110,20 115,34 130,34 118,43 122,57 110,48 98,57 102,43 90,34 105,34" fill="#fff200" stroke="#1e1b18" stroke-width="1.5"/>
+    <polygon points="110,20 110,39 115,34" fill="#ed1c24"/>
+    <polygon points="130,34 110,39 118,43" fill="#ed1c24"/>
+    <polygon points="122,57 110,39 110,48" fill="#ed1c24"/>
+    <polygon points="98,57 110,39 102,43" fill="#ed1c24"/>
+    <polygon points="90,34 110,39 105,34" fill="#ed1c24"/>
+    <g stroke="#1e1b18" stroke-width="1.1">
+      <rect x="68" y="42" width="22" height="4" transform="rotate(-18 68 42)" fill="#ed1c24"/>
+      <rect x="69" y="45.5" width="22" height="3.5" transform="rotate(-18 69 45.5)" fill="#ffffff"/>
+      <rect x="76" y="62" width="18" height="4" transform="rotate(-32 76 62)" fill="#ed1c24"/>
+      <rect x="78" y="65" width="18" height="3.5" transform="rotate(-32 78 65)" fill="#ffffff"/>
+      <rect x="131" y="36" width="22" height="4" transform="rotate(18 131 36)" fill="#ed1c24"/>
+      <rect x="130" y="39.5" width="22" height="3.5" transform="rotate(18 130 39.5)" fill="#ffffff"/>
+      <rect x="129" y="53" width="18" height="4" transform="rotate(32 129 53)" fill="#ed1c24"/>
+      <rect x="127" y="56" width="18" height="3.5" transform="rotate(32 127 56)" fill="#ffffff"/>
+    </g>
+    <path d="M88 202 C54 184 42 142 58 92" fill="none" stroke="#13a538" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M58 92 C52 78 60 68 68 74 C68 84 64 90 58 92 Z" fill="#13a538" stroke="#1e1b18" stroke-width="1.2"/>
+    <g fill="#ffffff" stroke="#1e1b18" stroke-width="1.3">
+      <circle cx="55" cy="100" r="6.5"/>
+      <circle cx="49" cy="116" r="7"/>
+      <circle cx="46" cy="133" r="7"/>
+      <circle cx="46" cy="150" r="7"/>
+      <circle cx="50" cy="167" r="7"/>
+      <circle cx="58" cy="182" r="7"/>
+      <circle cx="69" cy="195" r="7"/>
+    </g>
+    <path d="M132 202 C166 184 178 140 156 80" fill="none" stroke="#eab308" stroke-width="3" stroke-linecap="round"/>
+    <g fill="#fff200" stroke="#1e1b18" stroke-width="1.2">
+      <ellipse cx="155" cy="84" rx="4" ry="8" transform="rotate(-25 155 84)"/>
+      <ellipse cx="163" cy="96" rx="4" ry="8" transform="rotate(-20 163 96)"/>
+      <ellipse cx="168" cy="110" rx="4" ry="8" transform="rotate(-12 168 110)"/>
+      <ellipse cx="171" cy="125" rx="4" ry="8" transform="rotate(-5 171 125)"/>
+      <ellipse cx="171" cy="140" rx="4" ry="8" transform="rotate(5 171 140)"/>
+      <ellipse cx="168" cy="155" rx="4" ry="8" transform="rotate(14 168 155)"/>
+      <ellipse cx="162" cy="170" rx="4" ry="8" transform="rotate(24 162 170)"/>
+      <ellipse cx="153" cy="183" rx="4" ry="8" transform="rotate(34 153 183)"/>
+      <ellipse cx="142" cy="194" rx="4" ry="8" transform="rotate(42 142 194)"/>
+    </g>
+    <path d="M72 212 Q110 226 148 212" fill="none" stroke="#fff200" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M72 212 Q110 226 148 212" fill="none" stroke="#1e1b18" stroke-width="1.5" stroke-dasharray="7 4"/>
+    <path d="M68 198 Q110 189 152 198 L148 210 Q110 201 72 210 Z" fill="#ffffff" stroke="#1e1b18" stroke-width="1.5"/>
+    <text x="110" y="205.5" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="9.5" fill="#0f172a" letter-spacing="0.4">JAWA TIMUR</text>
+    <path d="M22 222 Q110 250 198 222 L192 238 Q110 262 28 238 Z" fill="#ffffff" stroke="#1e1b18" stroke-width="1.6"/>
+    <text font-family="Arial, sans-serif" font-weight="900" font-size="10.5" fill="#0f172a" letter-spacing="0.7">
+      <textPath href="#bapengda-motto-arc" startOffset="50%" text-anchor="middle">JER BASUKI MAWA BEYA</textPath>
+    </text>
+  </g>
+  <text x="150" y="206" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="900" font-size="22.5" fill="#ffffff" letter-spacing="1.2">BAPENGDA</text>
+</svg>
