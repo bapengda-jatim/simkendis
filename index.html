@@ -149,7 +149,7 @@
   <!-- FIREBASE WEBAPP ENGINE (SDK v11.6.1: AUTH + REALTIME FIRESTORE SYNC)      -->
   <!-- ========================================================================= -->
   <script type="module" id="firebase-sdk-module">
-    import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { initializeApp, deleteApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import {
       getAuth,
       signInAnonymously,
@@ -164,8 +164,6 @@
     import {
       initializeFirestore,
       getFirestore,
-      persistentLocalCache,
-      persistentMultipleTabManager,
       doc,
       getDoc,
       setDoc,
@@ -391,17 +389,42 @@
     function createFirestoreInstance(app) {
       try {
         return initializeFirestore(app, {
-          localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
           experimentalAutoDetectLongPolling: true
         });
       } catch (e1) {
-        try {
-          return initializeFirestore(app, {
-            experimentalAutoDetectLongPolling: true
-          });
-        } catch (e2) {
-          return getFirestore(app);
+        return getFirestore(app);
+      }
+    }
+
+    const FB_APP_NAME = 'simkendis-app';
+
+    async function ensureSignedInForWrite() {
+      if (!fbDb) return null;
+      if (fbUser) return fbUser;
+      if (!fbAuth) return null;
+      if (typeof fbAuth.authStateReady === 'function') {
+        try { await fbAuth.authStateReady(); } catch (e) {}
+      }
+      if (fbAuth.currentUser) {
+        fbUser = fbAuth.currentUser;
+        authError = '';
+        return fbUser;
+      }
+      try {
+        let authRes;
+        if (!usingCustomConfig && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          authRes = await signInWithCustomToken(fbAuth, __initial_auth_token);
+        } else {
+          authRes = await signInAnonymously(fbAuth);
         }
+        fbUser = fbAuth.currentUser || authRes?.user || null;
+        if (fbUser) authError = '';
+        return fbUser;
+      } catch (err) {
+        fbUser = null;
+        authError = formatFirebaseAuthError(err);
+        lastError = authError;
+        return null;
       }
     }
 
@@ -452,7 +475,11 @@
           try { await deleteApp(fbApp); } catch (e) {}
           fbApp = null;
         }
-        fbApp = initializeApp(resolvedConfig, 'simkendis-' + Date.now());
+        const staleApps = getApps().filter(a => a.name === FB_APP_NAME);
+        for (const a of staleApps) {
+          try { await deleteApp(a); } catch (e) {}
+        }
+        fbApp = initializeApp(resolvedConfig, FB_APP_NAME);
         fbAuth = getAuth(fbApp);
         fbDb = createFirestoreInstance(fbApp);
         isConfigured = true;
@@ -645,13 +672,34 @@
         await hydrateCollections(entities);
       },
       async saveDoc(entity, id, dataObj) {
-        if (!isConnected || permissionDenied || !fbUser || !fbDb) return { ok: false, skipped: true };
-        const sizeCheck = checkDocByteSize(dataObj);
+        if (!fbDb) {
+          return { ok: false, notConnected: true, message: lastError || 'Cloud Firestore belum terhubung.' };
+        }
+        const activeUser = await ensureSignedInForWrite();
+        if (!activeUser) {
+          return {
+            ok: false,
+            authMissing: true,
+            message: authError || 'Autentikasi Firebase belum aktif (aktifkan metode Anonymous atau Google di Firebase Console).'
+          };
+        }
+        const cleanPayload = { ...(dataObj || {}) };
+        delete cleanPayload._localOnly;
+        const sizeCheck = checkDocByteSize(cleanPayload);
         if (!sizeCheck.ok) {
           return { ok: false, sizeExceeded: true, message: sizeCheck.message };
         }
         try {
           await setDoc(getDocRef(entity, id), sizeCheck.parsed, { merge: true });
+          const wasBlocked = permissionDenied || !isConnected;
+          permissionDenied = false;
+          isConnected = true;
+          lastError = '';
+          delete collectionErrors[entity];
+          loadedEntities[entity] = true;
+          if (wasBlocked || activeUnsubs.length === 0) {
+            attachRealtimeListeners(ENTITIES);
+          }
           return { ok: true };
         } catch (err) {
           if (isPermissionError(err)) {
@@ -665,9 +713,23 @@
         }
       },
       async removeDoc(entity, id) {
-        if (!isConnected || permissionDenied || !fbUser || !fbDb) return { ok: false, skipped: true };
+        if (!fbDb) {
+          return { ok: false, notConnected: true, message: lastError || 'Cloud Firestore belum terhubung.' };
+        }
+        const activeUser = await ensureSignedInForWrite();
+        if (!activeUser) {
+          return {
+            ok: false,
+            authMissing: true,
+            message: authError || 'Autentikasi Firebase belum aktif (aktifkan metode Anonymous atau Google di Firebase Console).'
+          };
+        }
         try {
           await deleteDoc(getDocRef(entity, id));
+          permissionDenied = false;
+          isConnected = true;
+          lastError = '';
+          delete collectionErrors[entity];
           return { ok: true };
         } catch (err) {
           if (isPermissionError(err)) {
@@ -681,8 +743,12 @@
         }
       },
       async saveAttachmentChunks(base64DataUrl, meta = {}) {
-        if (!isConnected || permissionDenied || !fbUser || !fbDb) {
-          return { ok: false, skipped: true, message: 'Firebase belum terhubung.' };
+        if (!fbDb) {
+          return { ok: false, notConnected: true, message: 'Firebase belum terhubung.' };
+        }
+        const activeUser = await ensureSignedInForWrite();
+        if (!activeUser) {
+          return { ok: false, authMissing: true, message: authError || 'Autentikasi Firebase belum aktif.' };
         }
         const raw = String(base64DataUrl || '');
         const chunkSize = 420000;
@@ -747,13 +813,34 @@
         }
       },
       async saveSettings(settingsObj) {
-        if (!isConnected || permissionDenied || !fbUser || !fbDb) return { ok: false, skipped: true };
-        const sizeCheck = checkDocByteSize(settingsObj);
+        if (!fbDb) {
+          return { ok: false, notConnected: true, message: lastError || 'Cloud Firestore belum terhubung.' };
+        }
+        const activeUser = await ensureSignedInForWrite();
+        if (!activeUser) {
+          return {
+            ok: false,
+            authMissing: true,
+            message: authError || 'Autentikasi Firebase belum aktif (aktifkan metode Anonymous atau Google di Firebase Console).'
+          };
+        }
+        const cleanSettings = { ...(settingsObj || {}) };
+        delete cleanSettings._localOnly;
+        const sizeCheck = checkDocByteSize(cleanSettings);
         if (!sizeCheck.ok) {
           return { ok: false, sizeExceeded: true, message: sizeCheck.message };
         }
         try {
           await setDoc(getDocRef('Settings', 'general'), sizeCheck.parsed, { merge: true });
+          const wasBlocked = permissionDenied || !isConnected;
+          permissionDenied = false;
+          isConnected = true;
+          lastError = '';
+          delete collectionErrors['Settings'];
+          loadedEntities['Settings'] = true;
+          if (wasBlocked || activeUnsubs.length === 0) {
+            attachRealtimeListeners(ENTITIES);
+          }
           return { ok: true };
         } catch (err) {
           if (isPermissionError(err)) {
@@ -761,6 +848,34 @@
             return { ok: false, permissionDenied: true, message: lastError };
           }
           return { ok: false, message: formatFirestoreError(err) };
+        }
+      },
+      async testWrite() {
+        if (!fbDb) {
+          return { ok: false, message: lastError || 'Cloud Firestore belum terinisialisasi.' };
+        }
+        const activeUser = await ensureSignedInForWrite();
+        if (!activeUser) {
+          return {
+            ok: false,
+            message: authError || 'Autentikasi Firebase belum aktif. Aktifkan Anonymous Auth atau Login Google.'
+          };
+        }
+        const testPath = `artifacts/${activeAppId}/public/data/Settings/_healthcheck`;
+        try {
+          const ref = getDocRef('Settings', '_healthcheck');
+          await setDoc(ref, { testedAt: new Date().toISOString(), uid: activeUser.uid }, { merge: true });
+          await deleteDoc(ref);
+          permissionDenied = false;
+          isConnected = true;
+          lastError = '';
+          return { ok: true, path: `artifacts/${activeAppId}/public/data`, uid: activeUser.uid, testPath };
+        } catch (err) {
+          if (isPermissionError(err)) {
+            handleFirestoreAccessDenied(err, 'Settings');
+            return { ok: false, permissionDenied: true, message: lastError, path: testPath };
+          }
+          return { ok: false, message: formatFirestoreError(err), path: testPath };
         }
       }
     };
@@ -1159,6 +1274,27 @@ service cloud.firestore {
           </div>
         `;
       }
+      const unsyncedCount = typeof countUnsyncedLocalRecords === 'function' ? countUnsyncedLocalRecords() : 0;
+      if (unsyncedCount > 0) {
+        return `
+          <div class="bg-sky-700 text-white px-4 py-2.5 text-xs no-print shadow-sm">
+            <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-white/20 font-extrabold uppercase text-[10px] shrink-0">Data Lokal Belum Terunggah</span>
+                <span class="font-medium">${unsyncedCount} data tersimpan lokal & belum masuk ke Cloud Firestore.</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button type="button" onclick="syncAllLocalToFirestore()" class="px-3 py-1 rounded-lg bg-white text-sky-900 hover:bg-sky-50 font-extrabold transition">
+                  ⬆️ Sinkronkan ke Firestore
+                </button>
+                <button type="button" onclick="openFirebaseConfigModal()" class="px-3 py-1 rounded-lg bg-sky-900 hover:bg-sky-950 text-white font-bold transition">
+                  Diagnostik
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
       return '';
     }
 
@@ -1179,7 +1315,12 @@ service cloud.firestore {
               <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/80 border">${info.usingCustomConfig ? 'Konfigurasi Kustom' : 'Konfigurasi Default'}</span>
             </div>
             <p>Project: <strong>${escapeHtml(projectId)}</strong> &bull; Auth UID: <code class="font-mono">${escapeHtml(info.uid || 'Belum Login')}</code> ${info.uid ? (info.isAnonymous ? '(Anonymous)' : `(${escapeHtml(info.email || 'Google')})`) : ''}</p>
+            <p class="text-[11px]">Path Koleksi: <code class="font-mono bg-white/70 px-1.5 py-0.5 rounded">artifacts/${escapeHtml(info.appId || 'c_ee8e51bed16cc81e_index.html-204')}/public/data/...</code></p>
             ${(info.authError || info.lastError) ? `<p class="text-red-700 font-semibold">${escapeHtml(info.authError || info.lastError)}</p>` : ''}
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button type="button" onclick="runFirestoreWriteTest()" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold">🧪 Uji Simpan ke Firestore</button>
+              <button type="button" onclick="syncAllLocalToFirestore()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">⬆️ Sinkronkan Data Lokal ke Firestore</button>
+            </div>
           </div>
 
           <div>
@@ -2260,12 +2401,132 @@ function handleRestoreFromDrive_(payload) {
     }
 
     async function persistCloudWrite(writePromise, fbLive) {
-      if (!fbLive) return { ok: true, localOnly: true };
-      const cloudRes = await writePromise;
-      if (cloudRes && cloudRes.ok === false && !cloudRes.skipped) {
-        return { ok: false, message: cloudRes.message || 'Gagal menyinkronkan data ke Cloud Firestore.' };
+      if (!hasFirebaseConfig() || !writePromise) {
+        return { ok: true, localOnly: true, reason: 'Konfigurasi Firebase belum dipasang.' };
       }
-      return { ok: true };
+      const cloudRes = await writePromise;
+      if (!cloudRes || cloudRes.ok) {
+        return { ok: true, localOnly: false };
+      }
+      if (cloudRes.permissionDenied || cloudRes.sizeExceeded || cloudRes.attachmentRuleMissing) {
+        return { ok: false, message: cloudRes.message || 'Ditolak oleh aturan/batas ukuran Cloud Firestore.' };
+      }
+      if (cloudRes.authMissing || cloudRes.notConnected || !fbLive) {
+        return { ok: true, localOnly: true, reason: cloudRes.message || 'Firebase sedang offline atau belum terautentikasi.' };
+      }
+      return { ok: false, message: cloudRes.message || 'Gagal menyinkronkan data ke Cloud Firestore.' };
+    }
+
+    function countUnsyncedLocalRecords() {
+      const cols = ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services'];
+      let total = 0;
+      for (const c of cols) {
+        total += (memoryDB[c] || []).filter(x => x && x._localOnly).length;
+      }
+      if (memoryDB.Settings && memoryDB.Settings._localOnly) total += 1;
+      return total;
+    }
+
+    async function runFirestoreWriteTest() {
+      if (!window.fbBridge?.testWrite) {
+        return showToast('Bridge Firebase belum siap.', 'error');
+      }
+      setLoading(true, 'Menguji akses tulis ke Cloud Firestore...');
+      const res = await window.fbBridge.testWrite();
+      setLoading(false);
+      if (res.ok) {
+        state.firestorePermissionError = '';
+        showToast(`Uji simpan Cloud Firestore BERHASIL! (${res.path})`, 'success');
+        if (typeof openFirebaseConfigModal === 'function' && !document.getElementById('app-modal')?.classList.contains('hidden')) {
+          openFirebaseConfigModal();
+        }
+        renderApp();
+      } else {
+        showToast(`Uji simpan Firestore GAGAL: ${res.message}`, 'error');
+        renderApp();
+      }
+    }
+
+    async function syncAllLocalToFirestore() {
+      if (!window.fbBridge?.saveDoc) {
+        return showToast('Bridge Firebase belum siap.', 'error');
+      }
+      setLoading(true, 'Menyinkronkan seluruh data lokal ke Cloud Firestore...');
+      try {
+        if (!isFirebaseLive() && window.fbBridge.connect) {
+          await window.fbBridge.connect();
+        }
+        const entityNames = ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services'];
+        let syncedCount = 0;
+        let failedCount = 0;
+        let firstError = '';
+
+        for (const entity of entityNames) {
+          const list = memoryDB[entity] || [];
+          for (let i = 0; i < list.length; i++) {
+            const item = list[i];
+            if (!item || !item.id) continue;
+            const recToPush = { ...item };
+            delete recToPush._localOnly;
+
+            if (recToPush.attachmentBase64 && String(recToPush.attachmentBase64).length > 540000 && window.fbBridge.saveAttachmentChunks) {
+              const chunkRes = await window.fbBridge.saveAttachmentChunks(recToPush.attachmentBase64, {
+                fileName: recToPush.attachmentName || '',
+                mimeType: recToPush.attachmentMime || ''
+              });
+              if (chunkRes.ok) {
+                recToPush.attachmentChunkIds = chunkRes.chunkIds;
+                recToPush.attachmentUrl = '';
+                recToPush.attachmentStorage = 'firestore_chunked';
+                delete recToPush.attachmentBase64;
+                delete recToPush.attachmentMime;
+              }
+            } else if (recToPush.attachmentBase64) {
+              recToPush.attachmentUrl = recToPush.attachmentBase64;
+              if (recToPush.attachmentStorage === 'local') recToPush.attachmentStorage = 'firestore';
+              delete recToPush.attachmentBase64;
+              delete recToPush.attachmentMime;
+            }
+
+            const res = await window.fbBridge.saveDoc(entity, recToPush.id, recToPush);
+            if (res.ok) {
+              list[i] = recToPush;
+              syncedCount++;
+            } else {
+              failedCount++;
+              if (!firstError && res.message) firstError = res.message;
+            }
+          }
+        }
+
+        if (memoryDB.Settings) {
+          const cleanSet = { ...memoryDB.Settings };
+          delete cleanSet._localOnly;
+          const setRes = await window.fbBridge.saveSettings(cleanSet);
+          if (setRes.ok) {
+            memoryDB.Settings = cleanSet;
+            saveLocalSettings(cleanSet);
+            syncedCount++;
+          } else {
+            failedCount++;
+            if (!firstError && setRes.message) firstError = setRes.message;
+          }
+        }
+
+        saveLocalDBCache(memoryDB);
+        await refreshAllData();
+        setLoading(false);
+
+        if (failedCount === 0) {
+          showToast(`Sinkronisasi selesai: ${syncedCount} dokumen tersimpan ke Cloud Firestore!`, 'success');
+        } else {
+          showToast(`${syncedCount} dokumen tersimpan, ${failedCount} gagal ke Firestore (${firstError || 'periksa koneksi/izin'}).`, 'error');
+        }
+        renderApp();
+      } catch (err) {
+        setLoading(false);
+        showToast('Gagal sinkronisasi ke Firestore: ' + (err?.message || 'error'), 'error');
+      }
     }
 
     async function firestoreDataService(action, payload) {
@@ -2416,24 +2677,40 @@ function handleRestoreFromDrive_(payload) {
             if (!rec.createdAt) rec.createdAt = new Date().toISOString();
             const writeCheck = await persistCloudWrite(window.fbBridge.saveDoc(payload.entity, rec.id, rec), fbLive);
             if (!writeCheck.ok) return writeCheck;
+            if (writeCheck.localOnly) rec._localOnly = true;
+            else delete rec._localOnly;
             list.unshift(rec);
             saveLocalDBCache(db);
             mirrorToGoogleSheetsBg('syncRecord', { entity: payload.entity, record: rec });
             return {
               ok: true,
+              localOnly: writeCheck.localOnly,
+              reason: writeCheck.reason || '',
               record: rec,
-              message: `Data berhasil disimpan${fbLive ? ' ke Firestore' : ' ke cache lokal'}${isGASAutoSyncEnabled() ? ' & disinkronkan ke Sheets' : ''}.`
+              message: writeCheck.localOnly
+                ? `Tersimpan di browser lokal saja (BELUM ke Cloud Firestore: ${writeCheck.reason || 'Firebase offline'}).`
+                : `Data berhasil disimpan ke Cloud Firestore${isGASAutoSyncEnabled() ? ' & disinkronkan ke Sheets' : ''}.`
             };
           } else {
             const idx = list.findIndex(x => x.id === rec.id);
             const merged = idx !== -1 ? { ...list[idx], ...rec } : rec;
             const writeCheck = await persistCloudWrite(window.fbBridge.saveDoc(payload.entity, merged.id, merged), fbLive);
             if (!writeCheck.ok) return writeCheck;
+            if (writeCheck.localOnly) merged._localOnly = true;
+            else delete merged._localOnly;
             if (idx !== -1) list[idx] = merged;
             else list.unshift(merged);
             saveLocalDBCache(db);
             mirrorToGoogleSheetsBg('syncRecord', { entity: payload.entity, record: merged });
-            return { ok: true, record: merged, message: 'Data berhasil diperbarui.' };
+            return {
+              ok: true,
+              localOnly: writeCheck.localOnly,
+              reason: writeCheck.reason || '',
+              record: merged,
+              message: writeCheck.localOnly
+                ? `Pembaruan tersimpan di browser lokal saja (BELUM ke Cloud Firestore: ${writeCheck.reason || 'Firebase offline'}).`
+                : `Data berhasil diperbarui di Cloud Firestore${isGASAutoSyncEnabled() ? ' & disinkronkan ke Sheets' : ''}.`
+            };
           }
         }
 
@@ -2494,14 +2771,24 @@ function handleRestoreFromDrive_(payload) {
               message: `Tersimpan di browser, tetapi gagal ke Cloud Firestore: ${writeCheck.message}`
             };
           }
+          if (writeCheck.localOnly) {
+            nextSettings._localOnly = true;
+            db.Settings = nextSettings;
+            saveLocalSettings(nextSettings);
+            saveLocalDBCache(db);
+          } else {
+            delete nextSettings._localOnly;
+          }
           if (nextSettings.gasWebAppUrl && nextSettings.gasAutoSync) {
             mirrorToGoogleSheetsBg('syncSettings', { settings: nextSettings });
           }
           return {
             ok: true,
-            message: fbLive
-              ? 'Semua pengaturan berhasil disimpan & disinkronkan!'
-              : 'Pengaturan disimpan di browser lokal (aktifkan Firebase agar tersinkron ke cloud).'
+            localOnly: writeCheck.localOnly,
+            reason: writeCheck.reason || '',
+            message: writeCheck.localOnly
+              ? `Pengaturan tersimpan di browser lokal saja (BELUM ke Cloud Firestore: ${writeCheck.reason || 'Firebase offline'}).`
+              : 'Semua pengaturan berhasil disimpan & disinkronkan ke Cloud Firestore!'
           };
         }
 
@@ -2553,10 +2840,23 @@ function handleRestoreFromDrive_(payload) {
         : new Set();
 
       if (entity === 'Settings') {
-        memoryDB.Settings = { ...memoryDB.Settings, ...(payload || {}) };
-        saveLocalSettings(memoryDB.Settings);
+        const wasLocalOnly = Boolean(memoryDB.Settings?._localOnly);
+        const cloudHasData = payload && Object.keys(payload).length > 0;
+        if (!wasLocalOnly || cloudHasData) {
+          memoryDB.Settings = { ...memoryDB.Settings, ...(payload || {}) };
+          if (cloudHasData) delete memoryDB.Settings._localOnly;
+          saveLocalSettings(memoryDB.Settings);
+        }
       } else {
-        const sorted = [...(payload || [])].sort((a, b) => String(b.createdAt || b.id || '').localeCompare(String(a.createdAt || a.id || '')));
+        const cloudItems = (payload || []).map(x => {
+          const copy = { ...x };
+          delete copy._localOnly;
+          return copy;
+        });
+        const cloudIds = new Set(cloudItems.map(x => x.id));
+        const unsyncedLocal = (memoryDB[entity] || []).filter(x => x && x._localOnly && x.id && !cloudIds.has(x.id));
+        const merged = [...unsyncedLocal, ...cloudItems];
+        const sorted = merged.sort((a, b) => String(b.createdAt || b.id || '').localeCompare(String(a.createdAt || a.id || '')));
         memoryDB[entity] = sorted;
         if (entity === 'Users') {
           state.usersLoadedFromCloud = true;
@@ -3244,21 +3544,26 @@ self.addEventListener('fetch', (event) => {
     function showToast(message, type = 'info') {
       const container = document.getElementById('toast-container');
       if (!container) return;
+      let resolvedType = type;
+      if (resolvedType === 'success' && String(message || '').includes('BELUM ke Cloud Firestore')) {
+        resolvedType = 'warning';
+      }
       const now = Date.now();
-      const key = `${type}:${message}`;
+      const key = `${resolvedType}:${message}`;
       if (key === lastToastKey && now - lastToastAt < 1800) return;
       lastToastKey = key;
       lastToastAt = now;
       const colors = {
         success: 'bg-emerald-600 text-white border-emerald-500',
+        warning: 'bg-amber-600 text-white border-amber-500',
         error: 'bg-red-600 text-white border-red-500',
         info: 'bg-blue-950 text-white border-blue-800'
       };
       const toast = document.createElement('div');
-      toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold flex items-center justify-between gap-3 transition-all duration-300 ${colors[type] || colors.info}`;
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold flex items-center justify-between gap-3 transition-all duration-300 ${colors[resolvedType] || colors.info}`;
       toast.innerHTML = `<span>${escapeHtml(message)}</span><button onclick="this.parentElement.remove()" class="opacity-75 hover:opacity-100 font-bold">&times;</button>`;
       container.appendChild(toast);
-      setTimeout(() => { if (toast.parentElement) toast.remove(); }, 4500);
+      setTimeout(() => { if (toast.parentElement) toast.remove(); }, resolvedType === 'warning' || resolvedType === 'error' ? 6500 : 4500);
     }
 
     function openModal(title, bodyHtml) {
@@ -6848,6 +7153,12 @@ self.addEventListener('fetch', (event) => {
               ${(fbInfo.authError || fbInfo.lastError) && !fbLive ? `<p class="text-[11px] font-semibold text-red-600">${escapeHtml(fbInfo.authError || fbInfo.lastError)}</p>` : ''}
             </div>
             <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button type="button" onclick="runFirestoreWriteTest()" class="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-xs font-bold transition">
+                🧪 Uji Simpan
+              </button>
+              <button type="button" onclick="syncAllLocalToFirestore()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">
+                ⬆️ Sinkronkan Lokal ke Firestore
+              </button>
               <button type="button" onclick="openFirebaseConfigModal()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs font-bold transition">
                 🔧 Diagnostik &amp; Config
               </button>
