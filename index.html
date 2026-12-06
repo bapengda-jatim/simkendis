@@ -1153,82 +1153,6 @@
       return { label: 'Mode Offline / Belum Terhubung Firebase', isLive: false };
     }
 
-    function getFirestoreRulesSnippet() {
-      return `rules_version = '2';
-
-service cloud.firestore {
-  match /databases/{database}/documents {
-
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function withinDocSizeLimit() {
-      return request.resource.data is map
-        && (!('attachmentUrl' in request.resource.data)
-            || !(request.resource.data.attachmentUrl is string)
-            || request.resource.data.attachmentUrl.size() < 750000);
-    }
-
-    // Koleksi publik untuk Portal Cek Ketersediaan Armada
-    match /artifacts/{appId}/public/data/Cars/{carId} {
-      allow read: if true;
-      allow create, update: if isSignedIn() && withinDocSizeLimit();
-      allow delete: if isSignedIn();
-    }
-
-    match /artifacts/{appId}/public/data/Reservations/{resId} {
-      allow read: if true;
-      allow create, update: if isSignedIn() && withinDocSizeLimit();
-      allow delete: if isSignedIn();
-    }
-
-    match /artifacts/{appId}/public/data/Settings/{docId} {
-      allow read: if true;
-      allow create, update: if isSignedIn() && withinDocSizeLimit();
-      allow delete: if isSignedIn();
-    }
-
-    // Koleksi operasional internal
-    match /artifacts/{appId}/public/data/Users/{userId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && withinDocSizeLimit();
-      allow delete: if isSignedIn();
-    }
-
-    match /artifacts/{appId}/public/data/Guests/{guestId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && withinDocSizeLimit();
-      allow delete: if isSignedIn();
-    }
-
-    match /artifacts/{appId}/public/data/Taxes/{taxId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && withinDocSizeLimit();
-      allow delete: if isSignedIn();
-    }
-
-    match /artifacts/{appId}/public/data/Fuels/{fuelId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && withinDocSizeLimit();
-      allow delete: if isSignedIn();
-    }
-
-    match /artifacts/{appId}/public/data/Services/{serviceId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && withinDocSizeLimit();
-      allow delete: if isSignedIn();
-    }
-
-    match /artifacts/{appId}/public/data/Attachments/{attId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && withinDocSizeLimit();
-      allow delete: if isSignedIn();
-    }
-  }
-}`;
-    }
-
     function renderFirestorePermissionBanner() {
       const info = window.fbBridge?.getInfo ? window.fbBridge.getInfo() : {};
       if (info.permissionDenied || state.firestorePermissionError) {
@@ -1241,7 +1165,7 @@ service cloud.firestore {
               </div>
               <div class="flex flex-wrap items-center gap-2 shrink-0">
                 <button type="button" onclick="openFirestoreRulesHelpModal()" class="px-3 py-1 rounded-lg bg-white text-red-700 hover:bg-red-50 font-extrabold transition">
-                  Lihat &amp; Salin firestore.rules
+                  Panduan Izin Firestore
                 </button>
                 <button type="button" onclick="openFirebaseConfigModal()" class="px-3 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-white font-bold transition">
                   Diagnostik Firebase
@@ -1425,13 +1349,12 @@ service cloud.firestore {
       const projectId = info.projectId || 'simkendis-bapengda';
       const rulesUrl = `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/firestore/rules`;
       const authUrl = `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/authentication/providers`;
-      const rulesCode = getFirestoreRulesSnippet();
 
       openModal('Panduan Perbaikan Izin Cloud Firestore', `
         <div class="space-y-4 text-xs text-slate-700">
           <div class="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-900 space-y-1">
             <p class="font-extrabold">Mengapa muncul "Missing or insufficient permissions"?</p>
-            <p>Database Firestore pada proyek <strong>${escapeHtml(projectId)}</strong> masih menolak akses baca/tulis pada path <code>artifacts/${escapeHtml(info.appId || 'c_ee8e51bed16cc81e_index.html-204')}/public/data/...</code> karena aturan keamanan belum dipublikasikan atau masih menggunakan aturan lama.</p>
+            <p>Database Firestore pada proyek <strong>${escapeHtml(projectId)}</strong> masih menolak akses baca/tulis karena aturan keamanan di Firebase Console belum dipublikasikan atau metode autentikasi belum aktif.</p>
           </div>
 
           <ol class="list-decimal pl-5 space-y-2 leading-relaxed">
@@ -1442,22 +1365,12 @@ service cloud.firestore {
             <li>
               Buka halaman
               <a href="${rulesUrl}" target="_blank" rel="noopener noreferrer" class="font-bold text-blue-600 underline">Firebase Firestore &rarr; Rules</a>,
-              hapus seluruh isi aturan lama, lalu tempel kode di bawah ini dan klik tombol <strong>Publish</strong>.
+              lalu publikasikan isi file <code>firestore.rules</code> dari komputer/server lokal Anda (disimpan terpisah dan tidak dipublikasikan ke GitHub Pages demi keamanan).
             </li>
             <li>
               Setelah klik <strong>Publish</strong> di Firebase Console, kembali ke tab ini dan klik tombol <strong>🔄 Uji &amp; Hubungkan Ulang Firestore</strong>.
             </li>
           </ol>
-
-          <div>
-            <div class="flex items-center justify-between mb-1.5">
-              <span class="font-extrabold text-blue-950">Kode firestore.rules Siap Pakai:</span>
-              <button type="button" onclick="copyTextToClipboard(document.getElementById('firestore-rules-box').value, 'Kode firestore.rules berhasil disalin!')" class="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold">
-                📋 Salin Kode firestore.rules
-              </button>
-            </div>
-            <textarea id="firestore-rules-box" readonly rows="11" class="w-full p-3 rounded-2xl bg-slate-900 text-emerald-300 font-mono text-[11px] leading-relaxed outline-none">${escapeHtml(rulesCode)}</textarea>
-          </div>
 
           <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
             <button type="button" onclick="closeModal()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">Tutup</button>
@@ -7468,7 +7381,7 @@ self.addEventListener('fetch', (event) => {
                 🔧 Diagnostik &amp; Config
               </button>
               <button type="button" onclick="openFirestoreRulesHelpModal()" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold transition">
-                📋 Salin firestore.rules
+                🛡️ Panduan Izin Firestore
               </button>
               <button type="button" onclick="reconnectFirestoreNow()" class="px-3.5 py-2 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold transition">
                 🔄 Hubungkan Ulang
