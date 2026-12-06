@@ -4511,199 +4511,191 @@ self.addEventListener('fetch', (event) => {
      * 8. ADMIN PANEL MODULES
      ****************************************************************************/
     function renderAdminDashboard() {
-      const activeCars = state.data.cars.filter(c => c.status === 'active').length;
-      const activeTrips = state.data.reservations.filter(r => r.status === 'standby' || r.status === 'bertugas').length;
-      const activeDrivers = state.data.users.filter(u => u.role === 'driver' && u.status === 'active').length;
-      const totalFuel = state.data.fuels.reduce((s, x) => s + Number(x.cost || 0), 0);
-      const totalService = state.data.services.reduce((s, x) => s + Number(x.cost || 0), 0);
-      const totalTax = state.data.taxes.reduce((s, x) => s + Number(x.amount || 0), 0);
+      const cars = state.data.cars || [];
+      const reservations = state.data.reservations || [];
+      const users = state.data.users || [];
+      const fuels = state.data.fuels || [];
+      const services = state.data.services || [];
+      const taxes = state.data.taxes || [];
 
-      const recentAssignments = state.data.reservations.slice(0, 6);
+      const activeCars = cars.filter(c => c.status === 'active').length;
+      const standbyCount = reservations.filter(r => normalizeTaskStatus(r.status) === 'standby').length;
+      const bertugasCount = reservations.filter(r => normalizeTaskStatus(r.status) === 'bertugas').length;
+      const activeTrips = standbyCount + bertugasCount;
+      const activeDrivers = users.filter(u => u.role === 'driver' && u.status === 'active').length;
+      const totalFuel = fuels.reduce((s, x) => s + Number(x.cost || 0), 0);
+      const totalService = services.reduce((s, x) => s + Number(x.cost || 0), 0);
+      const totalTax = taxes.reduce((s, x) => s + Number(x.amount || 0), 0);
+      const totalOperational = totalFuel + totalService + totalTax;
+
+      const today = getDateOffset(0);
+      const upcomingLimit = getDateOffset(30);
+      const dueTaxes = taxes.filter(t => t.expiryDate && t.expiryDate <= upcomingLimit).length;
+
+      const recentAssignments = reservations.slice(0, 4);
+      const recentFuels = fuels.slice(0, 4);
+      const adminName = state.user?.name || 'Admin';
 
       return `
-        <div class="space-y-6">
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-white p-5 rounded-2xl border border-blue-100 shadow-xs">
-              <p class="text-xs font-bold text-blue-600/80 uppercase">Armada Aktif</p>
-              <p class="text-2xl font-extrabold text-blue-950 mt-1">${activeCars} <span class="text-xs font-medium text-slate-400">/ ${state.data.cars.length} unit</span></p>
-            </div>
-            <div class="bg-white p-5 rounded-2xl border border-blue-100 shadow-xs">
-              <p class="text-xs font-bold text-blue-600/80 uppercase">Penugasan Berjalan</p>
-              <p class="text-2xl font-extrabold text-blue-600 mt-1">${activeTrips} <span class="text-xs font-medium text-slate-400">reservasi</span></p>
-            </div>
-            <div class="bg-white p-5 rounded-2xl border border-blue-100 shadow-xs">
-              <p class="text-xs font-bold text-blue-600/80 uppercase">Driver Aktif</p>
-              <p class="text-2xl font-extrabold text-sky-600 mt-1">${activeDrivers} <span class="text-xs font-medium text-slate-400">personel</span></p>
-            </div>
-            <div class="bg-white p-5 rounded-2xl border border-blue-100 shadow-xs">
-              <p class="text-xs font-bold text-blue-600/80 uppercase">Total Biaya Operasional</p>
-              <p class="text-xl font-extrabold text-blue-950 mt-1">${formatRupiah(totalFuel + totalService + totalTax)}</p>
+        <div class="space-y-5">
+          <!-- Hero Welcome & Quick Actions -->
+          <div class="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-900 text-white p-5 sm:p-6 shadow-md">
+            <div class="absolute -right-10 -top-10 w-44 h-44 rounded-full bg-sky-400/10 blur-2xl pointer-events-none"></div>
+            <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded-full bg-white/15 border border-white/15 text-sky-200 text-[10px] font-bold uppercase tracking-wider">Admin Pusat</span>
+                  <span class="text-[11px] text-blue-200/80">${formatDateLongID(today)}</span>
+                  ${dueTaxes > 0 ? `<button onclick="navigate('admin_taxes')" class="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/30 text-amber-200 text-[10px] font-bold hover:bg-amber-400/30 transition">⚠️ ${dueTaxes} Pajak Mendekati Jatuh Tempo</button>` : ''}
+                </div>
+                <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">Halo, ${escapeHtml(adminName)}</h2>
+                <p class="text-xs text-blue-100/80">Ringkasan operasional armada, penugasan aktif, dan pengeluaran kendaraan dinas hari ini.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button onclick="openAdminReservationForm()" class="px-4 py-2.5 rounded-xl bg-white text-blue-950 hover:bg-blue-50 text-xs font-extrabold transition shadow-xs">+ Buat Reservasi</button>
+                <button onclick="openFuelForm()" class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-extrabold transition shadow-xs">+ Tambah BBM</button>
+                <button onclick="navigate('admin_reports')" class="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-bold transition">📑 Laporan</button>
+              </div>
             </div>
           </div>
 
-          <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
-            <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 class="text-sm font-extrabold text-blue-950">Penugasan &amp; Tamu / Penumpang Terbaru</h3>
-                <p class="text-xs text-slate-500">Data otomatis diperbarui saat reservasi dibuat, diedit, atau dibatalkan.</p>
+          <!-- 4 KPI Cards -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+            <button type="button" onclick="navigate('admin_cars')" class="text-left bg-white p-4 sm:p-5 rounded-2xl border border-blue-100 hover:border-blue-300 hover:shadow-sm transition group">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Armada Aktif</span>
+                <span class="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center text-base group-hover:scale-105 transition">🚘</span>
               </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <button onclick="openAdminReservationForm()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-2xs">+ Buat Reservasi</button>
-                <button onclick="navigate('admin_reservations')" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition">Kelola Semua &rarr;</button>
+              <p class="text-2xl font-extrabold text-blue-950 mt-2">${activeCars} <span class="text-xs font-semibold text-slate-400">/ ${cars.length} unit</span></p>
+              <p class="text-[11px] text-blue-600 font-semibold mt-1">Kelola Master Mobil &rarr;</p>
+            </button>
+
+            <button type="button" onclick="navigate('admin_reservations')" class="text-left bg-white p-4 sm:p-5 rounded-2xl border border-blue-100 hover:border-sky-300 hover:shadow-sm transition group">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Penugasan Aktif</span>
+                <span class="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center text-base group-hover:scale-105 transition">📅</span>
               </div>
+              <p class="text-2xl font-extrabold text-sky-700 mt-2">${activeTrips} <span class="text-xs font-semibold text-slate-400">tugas</span></p>
+              <p class="text-[11px] text-slate-500 mt-1">${standbyCount} Standby &bull; ${bertugasCount} Bertugas</p>
+            </button>
+
+            <button type="button" onclick="navigate('admin_users')" class="text-left bg-white p-4 sm:p-5 rounded-2xl border border-blue-100 hover:border-emerald-300 hover:shadow-sm transition group">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Driver Aktif</span>
+                <span class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-base group-hover:scale-105 transition">🧑‍✈️</span>
+              </div>
+              <p class="text-2xl font-extrabold text-emerald-700 mt-2">${activeDrivers} <span class="text-xs font-semibold text-slate-400">personel</span></p>
+              <p class="text-[11px] text-emerald-700 font-semibold mt-1">Kelola User &amp; Driver &rarr;</p>
+            </button>
+
+            <button type="button" onclick="navigate('admin_trips')" class="text-left bg-white p-4 sm:p-5 rounded-2xl border border-blue-100 hover:border-indigo-300 hover:shadow-sm transition group">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Biaya Operasional</span>
+                <span class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center text-base group-hover:scale-105 transition">💳</span>
+              </div>
+              <p class="text-lg sm:text-xl font-extrabold text-blue-950 mt-2 truncate">${formatRupiah(totalOperational)}</p>
+              <p class="text-[11px] text-slate-500 mt-1 truncate">BBM + Service + Pajak</p>
+            </button>
+          </div>
+
+          <!-- Grafik Ringkas -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+            <div class="bg-white p-5 rounded-2xl border border-blue-100 shadow-xs">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <div>
+                  <h3 class="text-sm font-extrabold text-blue-950">Ringkasan Biaya Operasional</h3>
+                  <p class="text-[11px] text-slate-500">Perbandingan BBM, Service, dan Pajak</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 text-[11px] font-extrabold">${formatRupiah(totalOperational)}</span>
+              </div>
+              <div class="h-48"><canvas id="costChart"></canvas></div>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-blue-100 shadow-xs">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <div>
+                  <h3 class="text-sm font-extrabold text-blue-950">Status Reservasi &amp; Penugasan</h3>
+                  <p class="text-[11px] text-slate-500">Distribusi seluruh penugasan kendaraan</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-800 text-[11px] font-extrabold">${reservations.length} Total</span>
+              </div>
+              <div class="h-48"><canvas id="resChart"></canvas></div>
+            </div>
+          </div>
+
+          <!-- Penugasan & History BBM Terbaru -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            <!-- Kolom Penugasan Terbaru -->
+            <div class="xl:col-span-7 bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
+              <div class="px-5 py-4 border-b border-blue-100 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-extrabold text-blue-950">Penugasan &amp; Tamu Terbaru</h3>
+                  <p class="text-[11px] text-slate-500">Ubah status atau kirim info penugasan ke Driver.</p>
+                </div>
+                <button onclick="navigate('admin_reservations')" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition">Semua (${reservations.length}) &rarr;</button>
+              </div>
+
+              ${recentAssignments.length === 0 ? `<p class="p-8 text-center text-xs text-slate-400">Belum ada penugasan kendaraan dinas.</p>` : `
+                <div class="divide-y divide-blue-50">
+                  ${recentAssignments.map(r => {
+                    const allowCancel = canCancelReservation(r);
+                    return `
+                      <div class="p-4 hover:bg-blue-50/35 transition space-y-2.5">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                          <div class="min-w-0">
+                            <p class="text-xs font-extrabold text-blue-950 truncate">${escapeHtml(r.guestName || 'Tanpa Nama Tamu')} <span class="font-normal text-slate-400">&bull; ${escapeHtml(r.destination || '-')}</span></p>
+                            <p class="text-[11px] text-slate-600 mt-0.5">${escapeHtml(getCarLabel(r.carId))} &bull; Driver: <strong class="text-blue-800">${escapeHtml(getUserName(r.driverId))}</strong></p>
+                            <p class="text-[11px] text-slate-400">${formatDateID(r.startDate)} s/d ${formatDateID(r.endDate)}</p>
+                            ${renderFlightInfoSummary(r)}
+                          </div>
+                          <div class="shrink-0">${renderAdminStatusSelect(r)}</div>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-end gap-1.5">
+                          <button onclick="viewReservationDetail('${r.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700">Detail</button>
+                          <button onclick="sendAssignmentToDriverWA('${r.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[11px] font-bold text-emerald-700">📲 WA</button>
+                          <button onclick="openAdminReservationForm(null, '${r.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-blue-700">Edit</button>
+                          ${allowCancel ? `<button onclick="confirmCancelReservation('${r.id}')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-semibold text-red-600">Batal</button>` : ''}
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `}
             </div>
 
-            ${recentAssignments.length === 0 ? `<p class="p-6 text-center text-xs text-slate-400">Belum ada penugasan kendaraan dinas.</p>` : `
-              <div class="divide-y divide-blue-50 md:hidden">
-                ${recentAssignments.map(r => {
-                  const b = getReservationBadge(r);
-                  const allowCancel = canCancelReservation(r);
-                  return `
-                    <div class="p-4 space-y-2.5">
+            <!-- Kolom History BBM Terbaru -->
+            <div class="xl:col-span-5 bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
+              <div class="px-5 py-4 border-b border-blue-100 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-extrabold text-blue-950">History Pengisian Bahan Bakar (BBM) Terbaru</h3>
+                  <p class="text-[11px] text-slate-500">Bukti struk foto/PDF (maks. 2 MB).</p>
+                </div>
+                <button onclick="state.tripSubTab='fuels';navigate('admin_trips')" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition">Semua (${fuels.length}) &rarr;</button>
+              </div>
+
+              ${recentFuels.length === 0 ? `<p class="p-8 text-center text-xs text-slate-400">Belum ada catatan pengisian BBM.</p>` : `
+                <div class="divide-y divide-blue-50">
+                  ${recentFuels.map(f => `
+                    <div class="p-4 hover:bg-blue-50/35 transition space-y-2">
                       <div class="flex items-start justify-between gap-2">
                         <div class="min-w-0">
-                          <p class="text-xs font-extrabold text-blue-900 truncate">${escapeHtml(r.guestName || 'Tanpa Nama Tamu')}</p>
-                          ${r.guestDetail ? `<p class="text-[11px] text-slate-500 line-clamp-1">${escapeHtml(r.guestDetail)}</p>` : ''}
+                          <p class="text-xs font-extrabold text-blue-950 truncate">${escapeHtml(getCarLabel(f.carId))}</p>
+                          <p class="text-[11px] text-slate-500 mt-0.5">${formatDateID(f.date)} &bull; ${escapeHtml(getUserName(f.driverId))} &bull; ${formatNumber(f.odometer)} km</p>
+                          <p class="text-[11px] text-slate-500 truncate">${escapeHtml(f.station || '-')} ${f.attachmentName ? `<span class="text-blue-600">&bull; ${f.attachmentStorage === 'gdrive' ? '☁️ ' : '📎 '}${escapeHtml(f.attachmentName)}</span>` : ''}</p>
                         </div>
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${b.cls}">${b.label}</span>
+                        <div class="text-right shrink-0">
+                          <p class="text-xs font-extrabold text-blue-700">${formatRupiah(f.cost)}</p>
+                          <p class="text-[11px] text-slate-400">${f.liters} L</p>
+                        </div>
                       </div>
-                      <div class="p-2.5 rounded-xl bg-blue-50/50 border border-blue-100 text-[11px] space-y-0.5">
-                        <p class="font-bold text-slate-800">${escapeHtml(getCarLabel(r.carId))} &bull; <span class="text-blue-700">${escapeHtml(getUserName(r.driverId))}</span></p>
-                        <p class="text-slate-600">${escapeHtml(r.pickupLocation || '-')} &rarr; <strong>${escapeHtml(r.destination)}</strong></p>
-                        ${renderFlightInfoSummary(r)}
-                        <p class="text-slate-400">${formatDateID(r.startDate)} s/d ${formatDateID(r.endDate)}</p>
-                      </div>
-                      <div class="flex items-center justify-between gap-2 pt-0.5">
-                        <span class="text-[11px] font-bold text-slate-500">Ubah Status:</span>
-                        ${renderAdminStatusSelect(r)}
-                      </div>
-                      <div class="flex flex-wrap gap-1.5 pt-0.5">
-                        <button onclick="viewReservationDetail('${r.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700">Detail</button>
-                        <button onclick="sendAssignmentToDriverWA('${r.id}')" class="flex-1 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[11px] font-bold text-emerald-700">📲 WA Driver</button>
-                        <button onclick="openAdminReservationForm(null, '${r.id}')" class="flex-1 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-blue-700">Edit</button>
-                        ${allowCancel ? `<button onclick="confirmCancelReservation('${r.id}')" class="flex-1 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-semibold text-red-600">Cancel Reservasi</button>` : ''}
+                      <div class="flex items-center justify-end gap-1.5">
+                        <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700">Detail</button>
+                        <button onclick="openFuelForm('${f.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-blue-700">Edit</button>
+                        <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-semibold text-red-600">Hapus</button>
                       </div>
                     </div>
-                  `;
-                }).join('')}
-              </div>
-
-              <div class="hidden md:block overflow-x-auto">
-                <table class="w-full text-left text-xs">
-                  <thead class="bg-blue-50/70 text-[11px] text-blue-900/70 uppercase">
-                    <tr>
-                      <th class="px-4 py-3">Tamu / Penumpang &amp; Detail</th>
-                      <th class="px-4 py-3">Kendaraan &amp; Driver</th>
-                      <th class="px-4 py-3">Rute &amp; Jadwal</th>
-                      <th class="px-4 py-3">Status (Ubah)</th>
-                      <th class="px-4 py-3 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-blue-50">
-                    ${recentAssignments.map(r => {
-                      const allowCancel = canCancelReservation(r);
-                      return `
-                        <tr class="hover:bg-blue-50/40">
-                          <td class="px-4 py-3">
-                            <p class="font-extrabold text-blue-950">${escapeHtml(r.guestName || '-')}</p>
-                            <p class="text-[11px] text-slate-500 line-clamp-1">${escapeHtml(r.guestDetail || r.purpose || '-')}</p>
-                          </td>
-                          <td class="px-4 py-3">
-                            <p class="font-bold text-slate-800">${escapeHtml(getCarLabel(r.carId))}</p>
-                            <p class="text-[11px] text-blue-700">${escapeHtml(getUserName(r.driverId))}</p>
-                          </td>
-                          <td class="px-4 py-3">
-                            <p class="text-slate-700 font-semibold">${escapeHtml(r.destination)}</p>
-                            <p class="text-[11px] text-slate-400">${formatDateID(r.startDate)} &rarr; ${formatDateID(r.endDate)}</p>
-                            ${renderFlightInfoSummary(r)}
-                          </td>
-                          <td class="px-4 py-3 whitespace-nowrap">
-                            ${renderAdminStatusSelect(r)}
-                          </td>
-                          <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
-                            <button onclick="viewReservationDetail('${r.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700">Detail</button>
-                            <button onclick="sendAssignmentToDriverWA('${r.id}')" title="Kirim Pesan Penugasan via WhatsApp" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[11px] font-bold text-emerald-700">📲 WA</button>
-                            <button onclick="openAdminReservationForm(null, '${r.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-blue-700">Edit</button>
-                            ${allowCancel ? `<button onclick="confirmCancelReservation('${r.id}')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-semibold text-red-600">Cancel Reservasi</button>` : ''}
-                          </td>
-                        </tr>
-                      `;
-                    }).join('')}
-                  </tbody>
-                </table>
-              </div>
-            `}
-          </div>
-
-          <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
-            <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 class="text-sm font-extrabold text-blue-950">History Pengisian Bahan Bakar (BBM) Terbaru</h3>
-                <p class="text-xs text-slate-500">Tambah, unggah bukti struk/PDF (maks. 2 MB), edit, atau hapus catatan BBM langsung dari dashboard.</p>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <button onclick="openFuelForm()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-2xs">+ Tambah BBM</button>
-                <button onclick="state.tripSubTab='fuels';navigate('admin_trips')" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition">Kelola Semua BBM &rarr;</button>
-              </div>
-            </div>
-            ${state.data.fuels.length === 0 ? `<p class="p-6 text-center text-xs text-slate-400">Belum ada catatan pengisian BBM.</p>` : `
-              <div class="divide-y divide-blue-50 md:hidden">
-                ${state.data.fuels.slice(0, 5).map(f => `
-                  <div class="p-4 space-y-2">
-                    <div class="flex items-start justify-between gap-2">
-                      <div>
-                        <p class="font-bold text-blue-950 text-xs">${escapeHtml(getCarLabel(f.carId))}</p>
-                        <p class="text-[11px] text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km &bull; ${escapeHtml(getUserName(f.driverId))}</p>
-                      </div>
-                      <span class="font-extrabold text-blue-700 text-xs shrink-0">${formatRupiah(f.cost)}</span>
-                    </div>
-                    <div class="flex gap-1.5">
-                      <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 text-[11px] font-semibold">Detail</button>
-                      <button onclick="openFuelForm('${f.id}')" class="flex-1 py-1.5 rounded-lg bg-blue-50 text-[11px] font-semibold text-blue-700">Edit</button>
-                      <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="py-1.5 px-3 rounded-lg bg-red-50 text-[11px] font-semibold text-red-600">Hapus</button>
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-              <div class="hidden md:block overflow-x-auto">
-                <table class="w-full text-left text-xs">
-                  <thead class="bg-blue-50/70 text-[11px] text-blue-900/70 uppercase">
-                    <tr>
-                      <th class="px-4 py-3">Tanggal &amp; Kendaraan</th>
-                      <th class="px-4 py-3">Driver</th>
-                      <th class="px-4 py-3">Volume &amp; Biaya</th>
-                      <th class="px-4 py-3">SPBU &amp; Bukti</th>
-                      <th class="px-4 py-3 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-blue-50">
-                    ${state.data.fuels.slice(0, 5).map(f => `
-                      <tr class="hover:bg-blue-50/40">
-                        <td class="px-4 py-3"><p class="font-bold text-blue-950">${escapeHtml(getCarLabel(f.carId))}</p><p class="text-[11px] text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km</p></td>
-                        <td class="px-4 py-3 text-slate-600">${escapeHtml(getUserName(f.driverId))}</td>
-                        <td class="px-4 py-3"><p class="font-bold text-blue-700">${formatRupiah(f.cost)}</p><p class="text-[11px] text-slate-500">${f.liters} Liter</p></td>
-                        <td class="px-4 py-3 text-slate-600">${escapeHtml(f.station || '-')}<br/><span class="text-blue-600">${f.attachmentName ? (f.attachmentStorage === 'gdrive' ? '☁️ Drive: ' : '📎 ') + escapeHtml(f.attachmentName) : '-'}</span></td>
-                        <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
-                          <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold">Detail</button>
-                          <button onclick="openFuelForm('${f.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-blue-700">Edit</button>
-                          <button onclick="deleteEntity('Fuels','${f.id}','history BBM')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-semibold text-red-600">Hapus</button>
-                        </td>
-                      </tr>
-                    `).join('')}
-                  </tbody>
-                </table>
-              </div>
-            `}
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div class="bg-white p-5 sm:p-6 rounded-2xl border border-blue-100 shadow-xs">
-              <h3 class="text-sm font-extrabold text-blue-950 mb-4">Ringkasan Biaya Operasional (Rp)</h3>
-              <div class="h-60 sm:h-64"><canvas id="costChart"></canvas></div>
-            </div>
-            <div class="bg-white p-5 sm:p-6 rounded-2xl border border-blue-100 shadow-xs">
-              <h3 class="text-sm font-extrabold text-blue-950 mb-4">Status Reservasi &amp; Penugasan</h3>
-              <div class="h-60 sm:h-64"><canvas id="resChart"></canvas></div>
+                  `).join('')}
+                </div>
+              `}
             </div>
           </div>
         </div>
@@ -4730,15 +4722,24 @@ self.addEventListener('fetch', (event) => {
         state.charts.cost = new Chart(ctx1, {
           type: 'bar',
           data: {
-            labels: ['Bahan Bakar (BBM)', 'Service & Perawatan', 'Pajak Kendaraan'],
+            labels: ['BBM', 'Service', 'Pajak'],
             datasets: [{
               label: 'Total Biaya (Rp)',
               data: [totalFuel, totalService, totalTax],
-              backgroundColor: ['#0284c7', '#2563eb', '#1e40af'],
-              borderRadius: 10
+              backgroundColor: ['#0ea5e9', '#2563eb', '#1e3a8a'],
+              borderRadius: 10,
+              maxBarThickness: 44
             }]
           },
-          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { grid: { display: false } },
+              y: { grid: { color: 'rgba(148, 163, 184, 0.15)' }, beginAtZero: true }
+            }
+          }
         });
       }
 
@@ -4751,10 +4752,17 @@ self.addEventListener('fetch', (event) => {
             labels: ['Standby', 'Bertugas', 'Selesai', 'Dibatalkan'],
             datasets: [{
               data: [counts.standby, counts.bertugas, counts.selesai, counts.cancelled],
-              backgroundColor: ['#38bdf8', '#2563eb', '#1e3a8a', '#ef4444']
+              backgroundColor: ['#38bdf8', '#2563eb', '#10b981', '#ef4444'],
+              borderWidth: 2,
+              borderColor: '#ffffff'
             }]
           },
-          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '68%',
+            plugins: { legend: { position: 'right', labels: { boxWidth: 10, usePointStyle: true } } }
+          }
         });
       }
     }
