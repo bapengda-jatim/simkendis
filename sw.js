@@ -3,7 +3,7 @@
  * Mendukung GitHub Pages Static Hosting + Caching Aset & Mode Offline Ringan
  * ============================================================================ */
 
-const CACHE_NAME = 'simkendis-bapengda-v2';
+const CACHE_NAME = 'simkendis-bapengda-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',
