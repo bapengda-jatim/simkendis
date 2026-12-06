@@ -4614,35 +4614,35 @@ self.addEventListener('fetch', (event) => {
       const gasReady = isGASConfigured();
 
       const adminMenus = [
-        { id: 'dashboard', label: 'Dashboard Admin', short: 'Dashboard', icon: '📊' },
+        { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: '📊' },
         { id: 'admin_users', label: 'Manajemen User', short: 'User', icon: '👥' },
         { id: 'admin_reservations', label: 'Reservasi & Penugasan', short: 'Reservasi', icon: '📅' },
-        { id: 'admin_reminders', label: 'Pusat Pengingat STNK & Servis', short: 'Pengingat', icon: '🔔', badge: urgentReminderCount },
-        { id: 'admin_cars', label: 'Master Mobil (Dual-Plate)', short: 'Mobil', icon: '🚘' },
+        { id: 'admin_reminders', label: 'Pusat Pengingat', short: 'Pengingat', icon: '🔔', badge: urgentReminderCount },
+        { id: 'admin_cars', label: 'Master Mobil', short: 'Mobil', icon: '🚘' },
         { id: 'admin_taxes', label: 'History Pajak', short: 'Pajak', icon: '🧾' },
-        { id: 'admin_trips', label: 'Perjalanan, BBM & Service', short: 'Operasional', icon: '🛣️' },
+        { id: 'admin_trips', label: 'Operasional', short: 'Operasional', icon: '🛣️' },
         { id: 'admin_reports', label: 'Laporan', short: 'Laporan', icon: '📑' },
         { id: 'admin_settings', label: 'Pengaturan', short: 'Pengaturan', icon: '⚙️' }
       ];
 
       const pengelolaMenus = [
-        { id: 'dashboard', label: 'Dashboard Servis, Pajak & BBM', short: 'Dashboard', icon: '🛠️' },
+        { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: '🛠️' },
         { id: 'fleet_reminders', label: 'Pusat Pengingat', short: 'Pengingat', icon: '🔔', badge: urgentReminderCount },
-        { id: 'fleet_fuels', label: 'Log BBM (Refuel)', short: 'BBM', icon: '⛽' },
+        { id: 'fleet_fuels', label: 'Log BBM', short: 'BBM', icon: '⛽' },
         { id: 'fleet_services', label: 'Servis & Perawatan', short: 'Servis', icon: '🔧' },
         { id: 'fleet_taxes', label: 'Pajak & Pengeluaran', short: 'Pajak', icon: '🧾' },
-        { id: 'fleet_garage', label: 'Garasi Dual-Plate', short: 'Garasi', icon: '🚘' },
+        { id: 'fleet_garage', label: 'Garasi', short: 'Garasi', icon: '🚘' },
         { id: 'fleet_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
       ];
 
       const pimpinanMenus = [
-        { id: 'dashboard', label: 'Dashboard Pimpinan', short: 'Dashboard', icon: '🏛️' },
+        { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: '🏛️' },
         { id: 'pimpinan_assignments', label: 'Data Penugasan', short: 'Penugasan', icon: '📋' },
         { id: 'pimpinan_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
       ];
 
       const driverMenus = [
-        { id: 'dashboard', label: 'Dashboard Driver', short: 'Dashboard', icon: '🏠' },
+        { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: '🏠' },
         { id: 'driver_trips', label: 'Rute & Riwayat Perjalanan', short: 'Tugas', icon: '🗺️', badge: unreadCount },
         { id: 'driver_fuels', label: 'Bahan Bakar', short: 'BBM', icon: '⛽' },
         { id: 'driver_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
