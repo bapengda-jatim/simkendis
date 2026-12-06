@@ -1128,6 +1128,12 @@
       if (info.permissionDenied || state.firestorePermissionError) {
         return { label: 'Firestore Rules Perlu Dipublikasikan', isLive: false, isPermissionError: true };
       }
+      if (fbLive && gasReady) {
+        return { label: 'Firebase Live + Sheets/Drive', isLive: true };
+      }
+      if (fbLive && isGhPages) {
+        return { label: 'GitHub Pages + Firebase Live', isLive: true };
+      }
       if (fbLive) {
         return { label: 'Firebase Firestore Live', isLive: true };
       }
@@ -1150,6 +1156,7 @@
     }
 
     function renderFirestorePermissionBanner() {
+      if (!state.user || state.user.role !== 'admin') return '';
       const info = window.fbBridge?.getInfo ? window.fbBridge.getInfo() : {};
       if (info.permissionDenied || state.firestorePermissionError) {
         return `
@@ -1219,6 +1226,7 @@
     }
 
     function openFirebaseConfigModal() {
+      if (!state.user || state.user.role !== 'admin') return;
       const info = window.fbBridge?.getInfo ? window.fbBridge.getInfo() : {};
       const cfg = info.config || info.defaultConfig || {};
       const projectId = info.projectId || cfg.projectId || 'simkendis-bapengda';
@@ -3922,11 +3930,9 @@ self.addEventListener('fetch', (event) => {
       const activeRes = state.publicData.reservations || [];
       const availableCount = activeCars.filter(c => isCarAvailable(c.id, state.publicCheckStart, state.publicCheckEnd, activeRes)).length;
       const busyCount = Math.max(0, activeCars.length - availableCount);
-      const runtimeInfo = getRuntimeStatusInfo();
 
       return `
         <div class="min-h-screen flex flex-col justify-between bg-gradient-to-b from-blue-50/90 via-sky-50/40 to-slate-100/80">
-          ${renderFirestorePermissionBanner()}
           <header class="bg-white/95 backdrop-blur-md border-b border-blue-100 sticky top-0 z-30 shadow-2xs">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-[70px] flex items-center justify-between gap-3">
               <div class="flex items-center gap-3 min-w-0">
@@ -3940,10 +3946,6 @@ self.addEventListener('fetch', (event) => {
                 </div>
               </div>
               <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
-                <span class="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold ${runtimeInfo.isLive ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : runtimeInfo.isPermissionError ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}">
-                  <span class="w-2 h-2 rounded-full ${runtimeInfo.isLive ? 'bg-emerald-500 animate-pulse' : runtimeInfo.isPermissionError ? 'bg-red-500' : 'bg-blue-500'}"></span>
-                  <span>${runtimeInfo.label}</span>
-                </span>
                 <button type="button" onclick="openAuthView('login')" class="px-4 sm:px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-xs sm:text-sm font-extrabold transition shadow-sm shadow-blue-600/20 flex items-center gap-1.5">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
                   <span>Masuk</span>
@@ -4047,28 +4049,18 @@ self.addEventListener('fetch', (event) => {
 
     function renderAuthPage() {
       const agency = state.publicData.settings?.agencyName || 'Badan Penghubung Daerah Provinsi Jawa Timur';
-      const runtimeInfo = getRuntimeStatusInfo();
-      const fbInfo = window.fbBridge?.getInfo ? window.fbBridge.getInfo() : {};
       const fbLive = isFirebaseLive();
       const cloudConfirmedEmpty = fbLive && state.usersLoadedFromCloud && memoryDB.Users.length === 0;
       const activeTab = cloudConfirmedEmpty ? 'setup_admin' : (state.authTab || 'login');
-      const hasConnectionIssue = !fbLive && (fbInfo.permissionDenied || fbInfo.authError || fbInfo.lastError);
 
       return `
         <div class="min-h-screen flex flex-col justify-between bg-gradient-to-br from-blue-950 via-blue-900 to-sky-900">
-          ${renderFirestorePermissionBanner()}
           <header class="bg-blue-950/70 backdrop-blur-md border-b border-blue-800/70 sticky top-0 z-30">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
               <button type="button" onclick="backToPublicPortal()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition">
                 <svg class="w-4 h-4 text-sky-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                 <span>Kembali ke Portal Publik</span>
               </button>
-              <div class="flex items-center gap-2">
-                <button type="button" onclick="openFirebaseConfigModal()" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-white/10 hover:bg-white/20 text-sky-200 border border-white/15 transition">
-                  <span class="w-2 h-2 rounded-full ${runtimeInfo.isLive ? 'bg-emerald-400 animate-pulse' : runtimeInfo.isPermissionError ? 'bg-red-400' : 'bg-amber-400'}"></span>
-                  <span>${runtimeInfo.label}</span>
-                </button>
-              </div>
             </div>
           </header>
 
@@ -4092,24 +4084,12 @@ self.addEventListener('fetch', (event) => {
                     ${activeTab === 'setup_admin'
                       ? 'Database masih kosong (tanpa data dummy). Buat akun Admin Pusat pertama untuk mulai mengelola armada.'
                       : activeTab === 'login'
-                      ? 'Silakan masuk menggunakan akun Admin Pusat atau Driver terdaftar.'
+                      ? 'Silakan masuk menggunakan akun Admin Pusat, Pimpinan, atau Driver terdaftar.'
                       : activeTab === 'register'
                       ? 'Daftarkan akun operasional Driver kendaraan dinas Bapengda Jatim.'
                       : 'Masukkan email terdaftar untuk mendapatkan password sementara.'}
                   </p>
                 </div>
-
-                ${hasConnectionIssue ? `
-                  <div class="mb-4 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-2">
-                    <p class="font-extrabold">⚠️ Koneksi Firebase Belum Optimal</p>
-                    <p class="text-amber-800">${escapeHtml(fbInfo.authError || fbInfo.lastError || 'Periksa aturan Firestore atau metode Sign-in Anonymous.')}</p>
-                    <div class="flex flex-wrap gap-1.5">
-                      <button type="button" onclick="openFirebaseConfigModal()" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold">🔧 Diagnostik Firebase</button>
-                      <button type="button" onclick="reconnectFirestoreNow()" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-100">🔄 Coba Lagi</button>
-                      ${isGASConfigured() ? `<button type="button" onclick="confirmPullFromGoogleSheets()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">⬇️ Tarik dari Sheets</button>` : ''}
-                    </div>
-                  </div>
-                ` : ''}
 
                 ${activeTab === 'setup_admin' ? `
                   <form onsubmit="handleSetupFirstAdminSubmit(event)" class="space-y-3.5">
