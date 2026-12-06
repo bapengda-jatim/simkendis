@@ -8046,40 +8046,16 @@ self.addEventListener('fetch', (event) => {
             </div>
           </div>
 
-          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-            <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-5 space-y-4">
-              <div class="flex items-center justify-between">
-                <h3 class="text-sm font-extrabold text-blue-950">Profil Pimpinan</h3>
-                <button onclick="navigate('pimpinan_profile')" class="text-xs font-bold text-blue-600 hover:underline">Edit Profil</button>
+          <div class="space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-base font-extrabold text-blue-950">Data Penugasan Aktif (Standby &amp; Bertugas)</h3>
+                <p class="text-xs text-blue-700/80">Otomatis menyaring penugasan dengan status Standby dan Bertugas saja.</p>
               </div>
-              <div class="flex items-center gap-3.5 pb-4 border-b border-blue-100">
-                <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white font-extrabold text-base flex items-center justify-center shrink-0">
-                  ${escapeHtml(u.name.slice(0, 2).toUpperCase())}
-                </div>
-                <div class="min-w-0">
-                  <p class="font-extrabold text-sm text-blue-950 truncate">${escapeHtml(u.name)}</p>
-                  <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${getRoleBadgeClass(u.role)}">${escapeHtml(getRoleLabel(u.role))}</span>
-                </div>
-              </div>
-              <div class="space-y-2.5 text-xs">
-                <div class="flex justify-between gap-2"><span class="text-blue-600/80">Email</span><span class="font-semibold text-blue-950 truncate">${escapeHtml(u.email || '-')}</span></div>
-                <div class="flex justify-between gap-2"><span class="text-blue-600/80">NIP</span><span class="font-semibold text-blue-950">${escapeHtml(u.nip || '-')}</span></div>
-                <div class="flex justify-between gap-2"><span class="text-blue-600/80">No. HP / WA</span><span class="font-semibold text-blue-950">${escapeHtml(u.phone || '-')}</span></div>
-                <div class="flex justify-between gap-2"><span class="text-blue-600/80">Status Akun</span><span class="font-bold text-emerald-700">${u.status === 'active' ? 'Aktif' : 'Non-Aktif'}</span></div>
-              </div>
+              <button onclick="navigate('pimpinan_assignments')" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition shrink-0">Layar Penuh &rarr;</button>
             </div>
-
-            <div class="lg:col-span-2 space-y-4">
-              <div class="flex items-center justify-between gap-2">
-                <div>
-                  <h3 class="text-base font-extrabold text-blue-950">Data Penugasan Aktif (Standby &amp; Bertugas)</h3>
-                  <p class="text-xs text-blue-700/80">Otomatis menyaring penugasan dengan status Standby dan Bertugas saja.</p>
-                </div>
-                <button onclick="navigate('pimpinan_assignments')" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition shrink-0">Layar Penuh &rarr;</button>
-              </div>
-              ${renderPimpinanFilterBar(allActive)}
-              ${renderPimpinanAssignmentList(filtered)}
-            </div>
+            ${renderPimpinanFilterBar(allActive)}
+            ${renderPimpinanAssignmentList(filtered)}
           </div>
         </div>
       `;
