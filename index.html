@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#1e3a8a" />
-  <meta name="description" content="SIMKENDIS - Sistem Manajemen Kendaraan Dinas Badan Penghubung Daerah Provinsi Jawa Timur" />
+  <meta name="description" content="SIMKENDIS - Sistem Manajemen Kendaraan Dinas" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="SIMKENDIS" />
@@ -4614,35 +4614,35 @@ self.addEventListener('fetch', (event) => {
       const gasReady = isGASConfigured();
 
       const adminMenus = [
-        { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: '📊' },
+        { id: 'dashboard', label: 'Dashboard Admin', short: 'Dashboard', icon: '📊' },
         { id: 'admin_users', label: 'Manajemen User', short: 'User', icon: '👥' },
         { id: 'admin_reservations', label: 'Reservasi & Penugasan', short: 'Reservasi', icon: '📅' },
-        { id: 'admin_reminders', label: 'Pusat Pengingat', short: 'Pengingat', icon: '🔔', badge: urgentReminderCount },
-        { id: 'admin_cars', label: 'Master Mobil', short: 'Mobil', icon: '🚘' },
+        { id: 'admin_reminders', label: 'Pusat Pengingat STNK & Servis', short: 'Pengingat', icon: '🔔', badge: urgentReminderCount },
+        { id: 'admin_cars', label: 'Master Mobil (Dual-Plate)', short: 'Mobil', icon: '🚘' },
         { id: 'admin_taxes', label: 'History Pajak', short: 'Pajak', icon: '🧾' },
-        { id: 'admin_trips', label: 'Operasional', short: 'Operasional', icon: '🛣️' },
+        { id: 'admin_trips', label: 'Perjalanan, BBM & Service', short: 'Operasional', icon: '🛣️' },
         { id: 'admin_reports', label: 'Laporan', short: 'Laporan', icon: '📑' },
         { id: 'admin_settings', label: 'Pengaturan', short: 'Pengaturan', icon: '⚙️' }
       ];
 
       const pengelolaMenus = [
-        { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: '🛠️' },
+        { id: 'dashboard', label: 'Dashboard Servis, Pajak & BBM', short: 'Dashboard', icon: '🛠️' },
         { id: 'fleet_reminders', label: 'Pusat Pengingat', short: 'Pengingat', icon: '🔔', badge: urgentReminderCount },
-        { id: 'fleet_fuels', label: 'Log BBM', short: 'BBM', icon: '⛽' },
+        { id: 'fleet_fuels', label: 'Log BBM (Refuel)', short: 'BBM', icon: '⛽' },
         { id: 'fleet_services', label: 'Servis & Perawatan', short: 'Servis', icon: '🔧' },
         { id: 'fleet_taxes', label: 'Pajak & Pengeluaran', short: 'Pajak', icon: '🧾' },
-        { id: 'fleet_garage', label: 'Garasi', short: 'Garasi', icon: '🚘' },
+        { id: 'fleet_garage', label: 'Garasi Dual-Plate', short: 'Garasi', icon: '🚘' },
         { id: 'fleet_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
       ];
 
       const pimpinanMenus = [
-        { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: '🏛️' },
+        { id: 'dashboard', label: 'Dashboard Pimpinan', short: 'Dashboard', icon: '🏛️' },
         { id: 'pimpinan_assignments', label: 'Data Penugasan', short: 'Penugasan', icon: '📋' },
         { id: 'pimpinan_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
       ];
 
       const driverMenus = [
-        { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: '🏠' },
+        { id: 'dashboard', label: 'Dashboard Driver', short: 'Dashboard', icon: '🏠' },
         { id: 'driver_trips', label: 'Rute & Riwayat Perjalanan', short: 'Tugas', icon: '🗺️', badge: unreadCount },
         { id: 'driver_fuels', label: 'Bahan Bakar', short: 'BBM', icon: '⛽' },
         { id: 'driver_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
@@ -7938,227 +7938,245 @@ self.addEventListener('fetch', (event) => {
     // 8.8 ADMIN: PENGATURAN UMUM + STATUS FIRESTORE + GOOGLE SHEETS & DRIVE + BACKUP & RESTORE
     function renderAdminSettings() {
       const s = state.data.settings || {};
-      const totalSummary = `${memoryDB.Users.length} User, ${memoryDB.Cars.length} Mobil, ${(memoryDB.Guests || []).length} Tamu, ${memoryDB.Reservations.length} Reservasi, ${memoryDB.Taxes.length} Pajak, ${memoryDB.Fuels.length} BBM, ${memoryDB.Services.length} Service`;
+      const totalSummary = `${memoryDB.Users.length} User, ${memoryDB.Cars.length} Mobil, ${(memoryDB.Guests || []).length} Tamu, ${memoryDB.Reservations.length} Reservasi, ${memoryDB.Taxes.length} Pajak, ${memoryDB.Fuels.length} BBM, ${memoryDB.Services.length} Service, ${(memoryDB.CustomReminders || []).length} Pengingat`;
       const gasConfigured = isGASConfigured();
       const fbInfo = window.fbBridge?.getInfo ? window.fbBridge.getInfo() : {};
       const fbLive = isFirebaseLive();
 
       return `
-        <div class="max-w-4xl space-y-6">
+        <div class="w-full space-y-6">
           <!-- Status Koneksi Firebase Cloud Firestore -->
-          <div class="bg-white rounded-2xl border ${fbLive ? 'border-emerald-200' : 'border-red-200'} shadow-xs p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div class="space-y-1">
-              <div class="flex items-center gap-2">
-                <span class="w-2.5 h-2.5 rounded-full ${fbLive ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}"></span>
+          <div class="bg-white rounded-2xl border ${fbLive ? 'border-emerald-200' : 'border-red-200'} shadow-xs p-5 sm:p-6 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 overflow-hidden">
+            <div class="min-w-0 space-y-1.5">
+              <div class="flex items-center gap-2.5">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0 ${fbLive ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}"></span>
                 <h3 class="text-sm sm:text-base font-extrabold text-blue-950">
                   Status Cloud Firestore: ${fbLive ? 'Terhubung & Sinkron Real-time' : (fbInfo.authError ? 'Autentikasi Firebase Perlu Dicek' : 'Belum Terhubung Penuh')}
                 </h3>
               </div>
-              <p class="text-xs text-slate-500">
-                Project ID: <code class="font-mono text-blue-800">${escapeHtml(fbInfo.projectId || 'simkendis-bapengda')}</code> &bull;
-                App Path: <code class="font-mono text-blue-800">artifacts/${escapeHtml(fbInfo.appId || 'c_ee8e51bed16cc81e_index.html-204')}/public/data</code>
+              <p class="text-xs text-slate-500 break-words">
+                Project ID: <code class="font-mono text-blue-800 bg-blue-50 px-1.5 py-0.5 rounded">${escapeHtml(fbInfo.projectId || 'simkendis-bapengda')}</code>
+                <span class="mx-1.5 text-slate-300">&bull;</span>
+                App Path: <code class="font-mono text-blue-800 bg-blue-50 px-1.5 py-0.5 rounded break-all">artifacts/${escapeHtml(fbInfo.appId || 'c_ee8e51bed16cc81e_index.html-204')}/public/data</code>
               </p>
               ${(fbInfo.authError || fbInfo.lastError) && !fbLive ? `<p class="text-[11px] font-semibold text-red-600">${escapeHtml(fbInfo.authError || fbInfo.lastError)}</p>` : ''}
             </div>
-            <div class="flex flex-wrap items-center gap-2 shrink-0">
-              <button type="button" onclick="runFirestoreWriteTest()" class="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-xs font-bold transition">
+            <div class="flex flex-wrap items-center gap-2 xl:justify-end">
+              <button type="button" onclick="runFirestoreWriteTest()" class="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-xs font-bold transition whitespace-nowrap">
                 🧪 Uji Simpan
               </button>
-              <button type="button" onclick="syncAllLocalToFirestore()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">
+              <button type="button" onclick="syncAllLocalToFirestore()" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition whitespace-nowrap shadow-2xs">
                 ⬆️ Sinkronkan Lokal ke Firestore
               </button>
-              <button type="button" onclick="openFirebaseConfigModal()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs font-bold transition">
+              <button type="button" onclick="openFirebaseConfigModal()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs font-bold transition whitespace-nowrap">
                 🔧 Diagnostik &amp; Config
               </button>
-              <button type="button" onclick="openFirestoreRulesHelpModal()" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold transition">
+              <button type="button" onclick="openFirestoreRulesHelpModal()" class="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold transition whitespace-nowrap">
                 🛡️ Panduan Izin Firestore
               </button>
-              <button type="button" onclick="reconnectFirestoreNow()" class="px-3.5 py-2 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold transition">
+              <button type="button" onclick="reconnectFirestoreNow()" class="px-3 py-2 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold transition whitespace-nowrap shadow-2xs">
                 🔄 Hubungkan Ulang
               </button>
             </div>
           </div>
 
-          <!-- Pengaturan Umum Instansi -->
-          <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-5 sm:p-6">
-            <h3 class="text-base font-extrabold text-blue-950 mb-1">Pengaturan Umum Aplikasi</h3>
-            <p class="text-xs text-slate-500 mb-6">Konfigurasi identitas instansi, nomor WhatsApp Admin Pusat, cadangan database Google Spreadsheet &amp; Google Drive, serta WhatsApp Gateway.</p>
-            <form onsubmit="saveSettingsForm(event)" novalidate class="space-y-4">
-              <div>
-                <label class="block text-xs font-bold text-blue-950 mb-1">Nama Instansi *</label>
-                <input id="set-agency" value="${escapeHtml(s.agencyName || '')}" placeholder="Bapengda Provinsi Jawa Timur" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" />
-              </div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- Pengaturan Umum Instansi, WhatsApp Gateway & Google Sheets/Drive -->
+          <form onsubmit="saveSettingsForm(event)" novalidate class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            <!-- Kolom Kiri: Identitas Instansi & WhatsApp Gateway -->
+            <div class="xl:col-span-5 space-y-6">
+              <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-5 sm:p-6 space-y-4">
                 <div>
-                  <label class="block text-xs font-bold text-blue-950 mb-1">Nomor WhatsApp Admin Pusat (Format 628...)</label>
-                  <input id="set-wa" value="${escapeHtml(s.adminWhatsapp || '')}" placeholder="6281234567890" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" />
+                  <h3 class="text-base font-extrabold text-blue-950">Identitas Instansi &amp; Admin</h3>
+                  <p class="text-xs text-slate-500 mt-0.5">Konfigurasi profil instansi serta kontak Admin Pusat untuk notifikasi.</p>
                 </div>
                 <div>
-                  <label class="block text-xs font-bold text-blue-950 mb-1">Email Admin Pusat</label>
-                  <input id="set-email" type="email" value="${escapeHtml(s.adminEmail || '')}" placeholder="admin@bapengda.jatimprov.go.id" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" />
+                  <label class="block text-xs font-bold text-blue-950 mb-1">Nama Instansi *</label>
+                  <input id="set-agency" value="${escapeHtml(s.agencyName || '')}" placeholder="Bapengda Provinsi Jawa Timur" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" />
                 </div>
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-blue-950 mb-1">Alamat Kantor</label>
-                <input id="set-addr" value="${escapeHtml(s.address || '')}" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" />
-              </div>
-
-              <!-- Integrasi Google Apps Script (.gs): Google Sheets Database & Google Drive Backup Storage -->
-              <div class="p-4 sm:p-5 rounded-2xl bg-sky-50/70 border-2 border-sky-200 space-y-3.5">
-                <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
+                    <label class="block text-xs font-bold text-blue-950 mb-1">WhatsApp Admin (628...)</label>
+                    <input id="set-wa" value="${escapeHtml(s.adminWhatsapp || '')}" placeholder="6281234567890" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-bold text-blue-950 mb-1">Email Admin Pusat</label>
+                    <input id="set-email" type="email" value="${escapeHtml(s.adminEmail || '')}" placeholder="admin@bapengda.jatimprov.go.id" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-blue-950 mb-1">Alamat Kantor</label>
+                  <input id="set-addr" value="${escapeHtml(s.address || '')}" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" />
+                </div>
+
+                <!-- Integrasi WhatsApp Gateway -->
+                <div class="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+                  <div>
+                    <p class="text-xs font-extrabold text-emerald-950">Integrasi WhatsApp Gateway (Opsional)</p>
+                    <p class="text-[11px] text-emerald-800/80 mt-0.5">Endpoint API WhatsApp (seperti Fonnte / Wablas) untuk webhook pengiriman otomatis.</p>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-[11px] font-bold text-emerald-950 mb-1">URL Webhook / API</label>
+                      <input id="set-wa-url" value="${escapeHtml(s.waGatewayUrl || '')}" placeholder="https://api.fonnte.com/send" class="w-full px-3.5 py-2 rounded-xl border border-emerald-200 bg-white text-xs outline-none focus:border-emerald-600" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-emerald-950 mb-1">API Token / Auth</label>
+                      <input id="set-wa-token" value="${escapeHtml(s.waGatewayToken || '')}" placeholder="Token API Gateway" class="w-full px-3.5 py-2 rounded-xl border border-emerald-200 bg-white text-xs outline-none focus:border-emerald-600" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pt-1">
+                  <button type="submit" class="w-full px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-sm font-bold transition shadow-xs">Simpan Semua Pengaturan</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Kolom Kanan: Integrasi Google Apps Script (.gs): Google Sheets & Google Drive -->
+            <div class="xl:col-span-7">
+              <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-5 sm:p-6 space-y-4">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2">
                       <span class="text-base">📊☁️</span>
-                      <p class="text-xs sm:text-sm font-extrabold text-blue-950">Cadangan Database: Google Spreadsheet &amp; Google Drive</p>
+                      <h3 class="text-base font-extrabold text-blue-950">Cadangan Database: Google Spreadsheet &amp; Google Drive</h3>
                     </div>
-                    <p class="text-[11px] text-slate-600 mt-1">Hubungkan URL Web App Google Apps Script (<code>Code.gs</code>) agar data otomatis dicadangkan ke <strong>Google Spreadsheet</strong>, snapshot <code>.json</code> &amp; lampiran Struk/STNK/Nota tersimpan aman di <strong>Google Drive</strong>.</p>
+                    <p class="text-xs text-slate-500 mt-1">Hubungkan URL Web App Google Apps Script (<code>Code.gs</code>) agar data otomatis dicadangkan ke <strong>Google Spreadsheet</strong>, snapshot <code>.json</code> &amp; lampiran Struk/STNK/Nota tersimpan di <strong>Google Drive</strong>.</p>
                   </div>
-                  <div class="flex items-center gap-2">
-                    <button type="button" onclick="openGASSetupHelpModal()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-sky-100 border border-sky-300 text-blue-900 text-[11px] font-extrabold transition">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="openGASSetupHelpModal()" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-blue-900 text-xs font-extrabold transition">
                       📜 Lihat &amp; Salin Code.gs
                     </button>
-                    <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold ${gasConfigured ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-slate-200/80 text-slate-700'}">
+                    <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold ${gasConfigured ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}">
                       ${gasConfigured ? '✓ Terkonfigurasi' : 'Belum Terhubung'}
                     </span>
                   </div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div class="sm:col-span-2">
-                    <label class="block text-[11px] font-bold text-blue-950 mb-1">URL Web App Google Apps Script (<code>/exec</code>)</label>
-                    <input id="set-gas-url" type="text" value="${escapeHtml(s.gasWebAppUrl || '')}" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full px-3.5 py-2 rounded-xl border border-sky-200 bg-white text-xs font-mono outline-none focus:border-blue-600" />
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-blue-950 mb-1">Secret Token Keamanan</label>
-                    <input id="set-gas-token" type="text" value="${escapeHtml(s.gasSecretToken || '')}" placeholder="Token sesuai Code.gs" class="w-full px-3.5 py-2 rounded-xl border border-sky-200 bg-white text-xs font-mono outline-none focus:border-blue-600" />
-                  </div>
-                </div>
-
-                <div class="flex flex-col gap-2 pt-1">
-                  <label class="inline-flex items-center gap-2 text-xs font-bold text-blue-950 cursor-pointer select-none">
-                    <input id="set-gas-autosync" type="checkbox" ${s.gasAutoSync ? 'checked' : ''} class="w-4 h-4 rounded border-sky-300 text-blue-600 focus:ring-blue-500" />
-                    <span>Auto-Mirror setiap simpan/edit/hapus ke Google Spreadsheet</span>
-                  </label>
-                  <label class="inline-flex items-center gap-2 text-xs font-bold text-blue-950 cursor-pointer select-none">
-                    <input id="set-gas-drive" type="checkbox" ${s.gasUseDriveAttachment !== false ? 'checked' : ''} class="w-4 h-4 rounded border-sky-300 text-blue-600 focus:ring-blue-500" />
-                    <span>Unggah lampiran Struk/STNK/Nota ke Google Drive</span>
-                  </label>
-                  <label class="inline-flex items-center gap-2 text-xs font-bold text-blue-950 cursor-pointer select-none">
-                    <input id="set-gas-autobackup-drive" type="checkbox" ${s.gasAutoBackupDrive ? 'checked' : ''} class="w-4 h-4 rounded border-sky-300 text-blue-600 focus:ring-blue-500" />
-                    <span>Sertakan pembuatan snapshot JSON ke Google Drive saat Push Semua Data</span>
-                  </label>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2 pt-1">
-                  <button type="button" onclick="saveSettingsForm(event)" class="px-3.5 py-2 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold transition shadow-2xs">
-                    💾 Simpan Konfigurasi
-                  </button>
-                  <button type="button" onclick="testGASConnection()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-2xs">
-                    🔌 Uji Koneksi &amp; Simpan
-                  </button>
-                  <button type="button" onclick="syncAllFirebaseToGoogleSheets()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-2xs">
-                    ⬆️ Cadangkan ke Spreadsheet
-                  </button>
-                  <button type="button" onclick="backupDatabaseToGoogleDrive()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-2xs">
-                    ☁️ Cadangkan JSON ke Drive
-                  </button>
-                  <button type="button" onclick="confirmPullFromGoogleSheets()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-sky-100 border border-sky-300 text-blue-950 text-xs font-bold transition">
-                    ⬇️ Pulihkan dari Spreadsheet
-                  </button>
-                  <button type="button" onclick="openDriveBackupsModal()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-300 text-indigo-900 text-xs font-bold transition">
-                    🗂️ Riwayat Backup Drive
-                  </button>
-                </div>
-
-                ${(s.gasSpreadsheetUrl || s.gasDriveFolderUrl || s.gasLastSyncAt || s.gasLastBackupDriveAt) ? `
-                  <div class="p-3 rounded-xl bg-white/90 border border-sky-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div class="space-y-0.5 text-slate-600">
-                      ${s.gasLastSyncAt ? `<p>Sinkronisasi Spreadsheet terakhir: <strong class="text-blue-950">${formatDateTimeShort(s.gasLastSyncAt)}</strong></p>` : ''}
-                      ${s.gasLastBackupDriveAt ? `<p>Snapshot JSON Drive terakhir: <strong class="text-indigo-950">${formatDateTimeShort(s.gasLastBackupDriveAt)}</strong></p>` : ''}
+                <div class="p-4 sm:p-5 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-4">
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="sm:col-span-2">
+                      <label class="block text-[11px] font-bold text-blue-950 mb-1">URL Web App Google Apps Script (<code>/exec</code>)</label>
+                      <input id="set-gas-url" type="text" value="${escapeHtml(s.gasWebAppUrl || '')}" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full px-3.5 py-2 rounded-xl border border-sky-200 bg-white text-xs font-mono outline-none focus:border-blue-600" />
                     </div>
-                    <div class="flex flex-wrap items-center gap-2">
-                      ${s.gasSpreadsheetUrl ? `<a href="${escapeHtml(s.gasSpreadsheetUrl)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold hover:underline">📊 Buka Google Sheets &rarr;</a>` : ''}
-                      ${s.gasDriveFolderUrl ? `<a href="${escapeHtml(s.gasDriveFolderUrl)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold hover:underline">📁 Buka Folder Drive &rarr;</a>` : ''}
+                    <div>
+                      <label class="block text-[11px] font-bold text-blue-950 mb-1">Secret Token Keamanan</label>
+                      <input id="set-gas-token" type="text" value="${escapeHtml(s.gasSecretToken || '')}" placeholder="Token sesuai Code.gs" class="w-full px-3.5 py-2 rounded-xl border border-sky-200 bg-white text-xs font-mono outline-none focus:border-blue-600" />
                     </div>
                   </div>
-                ` : ''}
-              </div>
 
-              <!-- Integrasi WhatsApp Gateway -->
-              <div class="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-3">
-                <div>
-                  <p class="text-xs font-extrabold text-emerald-950">Integrasi WhatsApp Gateway Otomatis (Opsional)</p>
-                  <p class="text-[11px] text-emerald-800/80">Isi endpoint API WhatsApp (seperti Fonnte / Wablas) jika menggunakan webhook pengiriman otomatis.</p>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label class="block text-[11px] font-bold text-emerald-950 mb-1">URL Webhook / API WA Gateway</label>
-                    <input id="set-wa-url" value="${escapeHtml(s.waGatewayUrl || '')}" placeholder="https://api.fonnte.com/send" class="w-full px-3.5 py-2 rounded-xl border border-emerald-200 bg-white text-xs outline-none focus:border-emerald-600" />
+                  <div class="grid grid-cols-1 gap-2 pt-0.5">
+                    <label class="inline-flex items-center gap-2.5 text-xs font-bold text-blue-950 cursor-pointer select-none">
+                      <input id="set-gas-autosync" type="checkbox" ${s.gasAutoSync ? 'checked' : ''} class="w-4 h-4 rounded border-sky-300 text-blue-600 focus:ring-blue-500" />
+                      <span>Auto-Mirror setiap simpan/edit/hapus ke Google Spreadsheet</span>
+                    </label>
+                    <label class="inline-flex items-center gap-2.5 text-xs font-bold text-blue-950 cursor-pointer select-none">
+                      <input id="set-gas-drive" type="checkbox" ${s.gasUseDriveAttachment !== false ? 'checked' : ''} class="w-4 h-4 rounded border-sky-300 text-blue-600 focus:ring-blue-500" />
+                      <span>Unggah lampiran Struk/STNK/Nota ke Google Drive</span>
+                    </label>
+                    <label class="inline-flex items-center gap-2.5 text-xs font-bold text-blue-950 cursor-pointer select-none">
+                      <input id="set-gas-autobackup-drive" type="checkbox" ${s.gasAutoBackupDrive ? 'checked' : ''} class="w-4 h-4 rounded border-sky-300 text-blue-600 focus:ring-blue-500" />
+                      <span>Sertakan pembuatan snapshot JSON ke Google Drive saat Push Semua Data</span>
+                    </label>
                   </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-emerald-950 mb-1">API Token / Authorization</label>
-                    <input id="set-wa-token" value="${escapeHtml(s.waGatewayToken || '')}" placeholder="Token API Gateway" class="w-full px-3.5 py-2 rounded-xl border border-emerald-200 bg-white text-xs outline-none focus:border-emerald-600" />
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
+                    <button type="button" onclick="saveSettingsForm(event)" class="px-3.5 py-2.5 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold transition shadow-2xs text-center">
+                      💾 Simpan Konfigurasi
+                    </button>
+                    <button type="button" onclick="testGASConnection()" class="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-2xs text-center">
+                      🔌 Uji Koneksi &amp; Simpan
+                    </button>
+                    <button type="button" onclick="syncAllFirebaseToGoogleSheets()" class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-2xs text-center">
+                      ⬆️ Cadangkan ke Spreadsheet
+                    </button>
+                    <button type="button" onclick="backupDatabaseToGoogleDrive()" class="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-2xs text-center">
+                      ☁️ Cadangkan JSON ke Drive
+                    </button>
+                    <button type="button" onclick="confirmPullFromGoogleSheets()" class="px-3.5 py-2.5 rounded-xl bg-white hover:bg-sky-100 border border-sky-300 text-blue-950 text-xs font-bold transition text-center">
+                      ⬇️ Pulihkan dari Spreadsheet
+                    </button>
+                    <button type="button" onclick="openDriveBackupsModal()" class="px-3.5 py-2.5 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-300 text-indigo-900 text-xs font-bold transition text-center">
+                      🗂️ Riwayat Backup Drive
+                    </button>
                   </div>
+
+                  ${(s.gasSpreadsheetUrl || s.gasDriveFolderUrl || s.gasLastSyncAt || s.gasLastBackupDriveAt) ? `
+                    <div class="p-3 rounded-xl bg-white/95 border border-sky-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div class="space-y-0.5 text-slate-600">
+                        ${s.gasLastSyncAt ? `<p>Sinkronisasi Spreadsheet terakhir: <strong class="text-blue-950">${formatDateTimeShort(s.gasLastSyncAt)}</strong></p>` : ''}
+                        ${s.gasLastBackupDriveAt ? `<p>Snapshot JSON Drive terakhir: <strong class="text-indigo-950">${formatDateTimeShort(s.gasLastBackupDriveAt)}</strong></p>` : ''}
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2">
+                        ${s.gasSpreadsheetUrl ? `<a href="${escapeHtml(s.gasSpreadsheetUrl)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold hover:underline">📊 Buka Google Sheets &rarr;</a>` : ''}
+                        ${s.gasDriveFolderUrl ? `<a href="${escapeHtml(s.gasDriveFolderUrl)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold hover:underline">📁 Buka Folder Drive &rarr;</a>` : ''}
+                      </div>
+                    </div>
+                  ` : ''}
                 </div>
               </div>
+            </div>
+          </form>
 
-              <div class="pt-2">
-                <button type="submit" class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-sm font-bold transition shadow-xs">Simpan Semua Pengaturan</button>
-              </div>
-            </form>
-          </div>
-
-          <!-- Backup & Restore Database (JSON -> Cloud Firestore) -->
-          <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-5 sm:p-6 space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h3 class="text-base font-extrabold text-blue-950">Backup &amp; Restore Database</h3>
+          <!-- Baris Bawah: Backup & Restore Database + Progressive Web App -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+            <!-- Backup & Restore Database (JSON -> Cloud Firestore) -->
+            <div class="xl:col-span-7 bg-white rounded-2xl border border-blue-100 shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-4">
+              <div class="space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-base font-extrabold text-blue-950">Backup &amp; Restore Database</h3>
+                  <span class="px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-blue-800">
+                    ${escapeHtml(totalSummary)}
+                  </span>
+                </div>
                 <p class="text-xs text-slate-500">Cadangkan seluruh data Cloud Firestore ke file <code>.json</code> atau pulihkan kembali dari file backup.</p>
               </div>
-              <span class="px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-blue-800 self-start sm:self-auto">
-                ${escapeHtml(totalSummary)}
-              </span>
-            </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div class="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 flex flex-col justify-between gap-3">
-                <div>
-                  <p class="text-xs font-extrabold text-blue-950">1. Unduh Cadangan (Backup Database)</p>
-                  <p class="text-[11px] text-slate-600 mt-1">Menyimpan salinan utuh seluruh tabel (User, Mobil, Tamu, Reservasi, Pajak, BBM, Service, dan Pengaturan) ke perangkat Anda.</p>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 flex flex-col justify-between gap-3">
+                  <div>
+                    <p class="text-xs font-extrabold text-blue-950">1. Unduh Cadangan (Backup)</p>
+                    <p class="text-[11px] text-slate-600 mt-1">Menyimpan salinan utuh seluruh tabel (User, Mobil, Tamu, Reservasi, Pajak, BBM, Service, Pengingat, dan Pengaturan).</p>
+                  </div>
+                  <button type="button" onclick="downloadDatabaseBackupJSON()" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold transition shadow-xs">
+                    Unduh Backup Database (.json)
+                  </button>
                 </div>
-                <button type="button" onclick="downloadDatabaseBackupJSON()" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold transition shadow-xs">
-                  Unduh Backup Database (.json)
-                </button>
-              </div>
 
-              <div class="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 flex flex-col justify-between gap-3">
-                <div>
-                  <p class="text-xs font-extrabold text-amber-950">2. Pulihkan Data (Restore Database)</p>
-                  <p class="text-[11px] text-slate-600 mt-1">Pilih file <code>Backup_SIMKENDIS_*.json</code> untuk memulihkan dan menyinkronkan ulang data ke Firebase Cloud Firestore.</p>
-                </div>
-                <div>
-                  <label class="w-full py-2.5 px-4 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-extrabold transition shadow-xs flex items-center justify-center gap-2 cursor-pointer">
-                    <span>Pilih File Backup (.json) &amp; Restore</span>
-                    <input type="file" accept=".json,application/json" onchange="handleRestoreDatabaseFile(this)" class="hidden" />
-                  </label>
+                <div class="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 flex flex-col justify-between gap-3">
+                  <div>
+                    <p class="text-xs font-extrabold text-amber-950">2. Pulihkan Data (Restore)</p>
+                    <p class="text-[11px] text-slate-600 mt-1">Pilih file <code>Backup_SIMKENDIS_*.json</code> untuk memulihkan dan menyinkronkan ulang data ke Cloud Firestore.</p>
+                  </div>
+                  <div>
+                    <label class="w-full py-2.5 px-4 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-extrabold transition shadow-xs flex items-center justify-center gap-2 cursor-pointer">
+                      <span>Pilih File (.json) &amp; Restore</span>
+                      <input type="file" accept=".json,application/json" onchange="handleRestoreDatabaseFile(this)" class="hidden" />
+                    </label>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <!-- Berkas PWA (manifest.json, sw.js & Ikon) -->
-          <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-5 sm:p-6 space-y-4">
-            <div>
-              <h3 class="text-base font-extrabold text-blue-950">Progressive Web App (PWA: <code>manifest.json</code>, <code>sw.js</code> &amp; Ikon Aplikasi)</h3>
-              <p class="text-xs text-slate-500">Unggah <code>manifest.json</code>, <code>sw.js</code>, <code>icon.svg</code>, <code>icon-192.png</code>, dan <code>icon-512.png</code> sejajar dengan <code>index.html</code> di GitHub Pages agar aplikasi dapat diinstal di HP/Desktop dengan ikon resmi Bapengda.</p>
-            </div>
-            <div class="flex flex-wrap gap-2.5">
-              <button type="button" onclick="downloadPlainTextFile('manifest.json', getPWAManifestSnippet(), 'application/manifest+json;charset=utf-8')" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs">
-                Unduh manifest.json
-              </button>
-              <button type="button" onclick="downloadPlainTextFile('sw.js', getServiceWorkerSnippet(), 'application/javascript;charset=utf-8')" class="px-4 py-2.5 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold transition shadow-xs">
-                Unduh sw.js
-              </button>
+            <!-- Berkas PWA (manifest.json, sw.js & Ikon) -->
+            <div class="xl:col-span-5 bg-white rounded-2xl border border-blue-100 shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-4">
+              <div class="space-y-2">
+                <h3 class="text-base font-extrabold text-blue-950">Progressive Web App (PWA)</h3>
+                <p class="text-xs text-slate-500 leading-relaxed">
+                  Unggah berkas <code class="bg-slate-100 px-1 py-0.5 rounded">manifest.json</code>, <code class="bg-slate-100 px-1 py-0.5 rounded">sw.js</code>, <code class="bg-slate-100 px-1 py-0.5 rounded">icon.svg</code>, <code class="bg-slate-100 px-1 py-0.5 rounded">icon-192.png</code>, dan <code class="bg-slate-100 px-1 py-0.5 rounded">icon-512.png</code> sejajar dengan <code>index.html</code> agar aplikasi dapat diinstal di HP/Desktop.
+                </p>
+              </div>
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <p class="text-[11px] font-bold text-slate-600">Unduh berkas konfigurasi PWA siap pakai:</p>
+                <div class="flex flex-wrap gap-2.5">
+                  <button type="button" onclick="downloadPlainTextFile('manifest.json', getPWAManifestSnippet(), 'application/manifest+json;charset=utf-8')" class="flex-1 min-w-[140px] px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs text-center">
+                    Unduh manifest.json
+                  </button>
+                  <button type="button" onclick="downloadPlainTextFile('sw.js', getServiceWorkerSnippet(), 'application/javascript;charset=utf-8')" class="flex-1 min-w-[140px] px-4 py-2.5 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold transition shadow-xs text-center">
+                    Unduh sw.js
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
