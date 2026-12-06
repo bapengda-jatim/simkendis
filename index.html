@@ -79,6 +79,24 @@
     ::-webkit-scrollbar-thumb { background: #93c5fd; border-radius: 9999px; }
     ::-webkit-scrollbar-thumb:hover { background: #3b82f6; }
 
+    /* Realistic Indonesian Dual-Plate Badges */
+    .plate-red {
+      background-color: #dc2626;
+      color: #ffffff;
+      border: 1.5px solid #991b1b;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      letter-spacing: 0.05em;
+    }
+    .plate-black {
+      background-color: #111827;
+      color: #ffffff;
+      border: 1.5px solid #374151;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.22);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      letter-spacing: 0.05em;
+    }
+
     /* Print styling for Reports */
     @media print {
       .no-print { display: none !important; }
@@ -190,7 +208,7 @@
     const FB_CUSTOM_APPID_KEY = 'SIMKENDIS_FIREBASE_APPID_OVERRIDE_V1';
 
     const PUBLIC_ENTITIES = ['Cars', 'Reservations', 'Settings'];
-    const AUTH_ENTITIES = ['Users', 'Guests', 'Taxes', 'Fuels', 'Services'];
+    const AUTH_ENTITIES = ['Users', 'Guests', 'Taxes', 'Fuels', 'Services', 'CustomReminders'];
     const ENTITIES = [...PUBLIC_ENTITIES, ...AUTH_ENTITIES];
 
     let fbApp = null;
@@ -1033,6 +1051,7 @@
         Taxes: [],
         Fuels: [],
         Services: [],
+        CustomReminders: [],
         Settings: {
           agencyName: 'Bapengda Provinsi Jawa Timur',
           adminWhatsapp: '',
@@ -1080,6 +1099,7 @@
         taxes: [],
         fuels: [],
         services: [],
+        customReminders: [],
         settings: getEmptyDBState().Settings
       },
       publicData: {
@@ -1089,6 +1109,9 @@
       },
       publicCheckStart: getDateOffset(0),
       publicCheckEnd: getDateOffset(1),
+      fleetCarFilter: 'ALL',
+      reminderFilter: 'ALL',
+      fleetFuelFilter: { query: '', month: '' },
       tripSubTab: 'trips',
       reportTab: 'trips',
       reportFilter: { startDate: '', endDate: '', carId: '', driverId: '', query: '' },
@@ -1233,7 +1256,7 @@
       const authUrl = `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/authentication/providers`;
       const authSettingsUrl = `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/authentication/settings`;
       const rulesUrl = `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/firestore/rules`;
-      const entities = ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services', 'Settings'];
+      const entities = ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services', 'CustomReminders', 'Settings'];
 
       openModal('Diagnostik & Pengaturan Koneksi Firebase', `
         <div class="space-y-4 text-xs text-slate-700">
@@ -1486,12 +1509,13 @@ const CONFIG = {
 
 const ENTITY_SCHEMAS = {
   Users: ['id', 'name', 'email', 'role', 'phone', 'nip', 'status', 'availabilityStatus', 'authMethod', 'createdAt'],
-  Cars: ['id', 'plate', 'brand', 'model', 'year', 'color', 'type', 'status', 'notes', 'createdAt'],
+  Cars: ['id', 'plate', 'hasDualPlate', 'plateBlack', 'activePlate', 'brand', 'model', 'year', 'color', 'fuelType', 'odometer', 'vin', 'taxAnnual', 'tax5yr', 'taxBlack', 'nextServiceKm', 'nextServiceDate', 'insuranceDate', 'status', 'notes', 'createdAt'],
   Guests: ['id', 'name', 'titleOrAgency', 'phone', 'notes', 'createdAt'],
   Reservations: ['id', 'carId', 'driverId', 'guestId', 'guestName', 'guestDetail', 'pickupLocation', 'airlineName', 'departureTime', 'arrivalTime', 'destination', 'purpose', 'startDate', 'endDate', 'status', 'endOdometer', 'notifRead', 'createdAt'],
-  Taxes: ['id', 'carId', 'driverId', 'taxDate', 'expiryDate', 'amount', 'notes', 'attachmentName', 'attachmentStorage', 'attachmentUrl', 'createdAt'],
-  Fuels: ['id', 'carId', 'driverId', 'reservationId', 'date', 'liters', 'cost', 'odometer', 'station', 'attachmentName', 'attachmentStorage', 'attachmentUrl', 'createdAt'],
-  Services: ['id', 'carId', 'driverId', 'date', 'workshop', 'description', 'cost', 'odometer', 'attachmentName', 'attachmentStorage', 'attachmentUrl', 'createdAt']
+  Taxes: ['id', 'carId', 'driverId', 'plateUsed', 'category', 'taxDate', 'expiryDate', 'amount', 'notes', 'attachmentName', 'attachmentStorage', 'attachmentUrl', 'createdAt'],
+  Fuels: ['id', 'carId', 'driverId', 'reservationId', 'plateUsed', 'fuelType', 'pricePerLiter', 'efficiency', 'date', 'liters', 'cost', 'odometer', 'station', 'attachmentName', 'attachmentStorage', 'attachmentUrl', 'createdAt'],
+  Services: ['id', 'carId', 'driverId', 'plateUsed', 'category', 'date', 'workshop', 'description', 'cost', 'odometer', 'nextKm', 'nextDate', 'attachmentName', 'attachmentStorage', 'attachmentUrl', 'createdAt'],
+  CustomReminders: ['id', 'carId', 'title', 'dueDate', 'dueKm', 'notes', 'done', 'createdAt']
 };
 
 const ALL_ENTITIES = Object.keys(ENTITY_SCHEMAS);
@@ -1974,6 +1998,7 @@ function handleRestoreFromDrive_(payload) {
           Taxes: memoryDB.Taxes || [],
           Fuels: memoryDB.Fuels || [],
           Services: memoryDB.Services || [],
+          CustomReminders: memoryDB.CustomReminders || [],
           Settings: memoryDB.Settings || getEmptyDBState().Settings
         }
       };
@@ -2018,6 +2043,7 @@ function handleRestoreFromDrive_(payload) {
           Taxes: memoryDB.Taxes || [],
           Fuels: memoryDB.Fuels || [],
           Services: memoryDB.Services || [],
+          CustomReminders: memoryDB.CustomReminders || [],
           Settings: memoryDB.Settings || getEmptyDBState().Settings
         }
       };
@@ -2335,7 +2361,7 @@ function handleRestoreFromDrive_(payload) {
     }
 
     function countUnsyncedLocalRecords() {
-      const cols = ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services'];
+      const cols = ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services', 'CustomReminders'];
       let total = 0;
       for (const c of cols) {
         total += (memoryDB[c] || []).filter(x => x && x._localOnly).length;
@@ -2373,7 +2399,7 @@ function handleRestoreFromDrive_(payload) {
         if (!isFirebaseLive() && window.fbBridge.connect) {
           await window.fbBridge.connect();
         }
-        const entityNames = ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services'];
+        const entityNames = ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services', 'CustomReminders'];
         let syncedCount = 0;
         let failedCount = 0;
         let firstError = '';
@@ -2573,6 +2599,7 @@ function handleRestoreFromDrive_(payload) {
               taxes: db.Taxes,
               fuels: db.Fuels,
               services: db.Services,
+              customReminders: db.CustomReminders || [],
               settings: db.Settings
             }
           };
@@ -2790,6 +2817,7 @@ function handleRestoreFromDrive_(payload) {
         taxes: memoryDB.Taxes,
         fuels: memoryDB.Fuels,
         services: memoryDB.Services,
+        customReminders: memoryDB.CustomReminders || [],
         settings: memoryDB.Settings
       };
       state.publicData = {
@@ -3180,6 +3208,7 @@ self.addEventListener('fetch', (event) => {
           Taxes: memoryDB.Taxes || [],
           Fuels: memoryDB.Fuels || [],
           Services: memoryDB.Services || [],
+          CustomReminders: memoryDB.CustomReminders || [],
           Settings: memoryDB.Settings || getEmptyDBState().Settings
         }
       };
@@ -3208,10 +3237,11 @@ self.addEventListener('fetch', (event) => {
             Reservations: Array.isArray(cols.Reservations) ? cols.Reservations.length : 0,
             Taxes: Array.isArray(cols.Taxes) ? cols.Taxes.length : 0,
             Fuels: Array.isArray(cols.Fuels) ? cols.Fuels.length : 0,
-            Services: Array.isArray(cols.Services) ? cols.Services.length : 0
+            Services: Array.isArray(cols.Services) ? cols.Services.length : 0,
+            CustomReminders: Array.isArray(cols.CustomReminders) ? cols.CustomReminders.length : 0
           };
 
-          const summaryText = `Backup (${parsed.exportedAt ? parsed.exportedAt.slice(0, 10) : 'JSON'}) memuat: ${counts.Users} User, ${counts.Cars} Mobil, ${counts.Guests} Tamu, ${counts.Reservations} Reservasi, ${counts.Taxes} Pajak, ${counts.Fuels} BBM, ${counts.Services} Service. Lanjutkan proses Restore ke Cloud Firestore?`;
+          const summaryText = `Backup (${parsed.exportedAt ? parsed.exportedAt.slice(0, 10) : 'JSON'}) memuat: ${counts.Users} User, ${counts.Cars} Mobil, ${counts.Guests} Tamu, ${counts.Reservations} Reservasi, ${counts.Taxes} Pajak, ${counts.Fuels} BBM, ${counts.Services} Service, ${counts.CustomReminders} Pengingat. Lanjutkan proses Restore ke Cloud Firestore?`;
 
           openConfirm('Konfirmasi Restore Database', summaryText, async () => {
             await executeDatabaseRestore(cols);
@@ -3228,7 +3258,7 @@ self.addEventListener('fetch', (event) => {
     async function executeDatabaseRestore(cols) {
       setLoading(true, 'Memulihkan (Restore) database ke aplikasi & Cloud Firestore...');
       try {
-        const entityNames = ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services'];
+        const entityNames = ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services', 'CustomReminders'];
         const fbLive = isFirebaseLive();
         let cloudFailures = 0;
 
@@ -3264,6 +3294,7 @@ self.addEventListener('fetch', (event) => {
           taxes: memoryDB.Taxes,
           fuels: memoryDB.Fuels,
           services: memoryDB.Services,
+          customReminders: memoryDB.CustomReminders || [],
           settings: memoryDB.Settings
         };
         state.publicData = {
@@ -3392,7 +3423,9 @@ self.addEventListener('fetch', (event) => {
 
     function getCarLabel(carId) {
       const c = state.data.cars.find(x => x.id === carId);
-      return c ? `${c.plate} — ${c.brand} ${c.model}` : 'Mobil Dihapus';
+      if (!c) return 'Mobil Dihapus';
+      const dual = (c.hasDualPlate && c.plateBlack) ? ` / ${c.plateBlack}` : '';
+      return `${c.plate}${dual} — ${c.brand} ${c.model}`;
     }
 
     function getCarParts(carId) {
@@ -3400,6 +3433,224 @@ self.addEventListener('fetch', (event) => {
       return c
         ? { plate: c.plate || '-', vehicleName: `${c.brand || ''} ${c.model || ''}`.trim() || '-' }
         : { plate: '-', vehicleName: 'Mobil Dihapus' };
+    }
+
+    function renderPlateBadge(plateText, colorType = 'RED', small = false) {
+      if (!plateText) return '';
+      const cls = colorType === 'BLACK' ? 'plate-black' : 'plate-red';
+      const pad = small ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-xs';
+      return `<span class="inline-flex items-center font-bold rounded ${cls} ${pad}">${escapeHtml(plateText)}</span>`;
+    }
+
+    function renderCarPlatesBadges(c, small = true) {
+      if (!c) return '';
+      const activeIsBlack = c.hasDualPlate && c.plateBlack && c.activePlate === 'BLACK';
+      let html = `<span class="${!activeIsBlack && c.hasDualPlate ? 'ring-2 ring-offset-1 ring-blue-500 rounded' : ''}">${renderPlateBadge(c.plate, 'RED', small)}</span>`;
+      if (c.hasDualPlate && c.plateBlack) {
+        html += ` <span class="${activeIsBlack ? 'ring-2 ring-offset-1 ring-blue-500 rounded' : 'opacity-70'}">${renderPlateBadge(c.plateBlack, 'BLACK', small)}</span>`;
+      }
+      return html;
+    }
+
+    function formatPlateUsedBadge(plateStr) {
+      if (!plateStr) return '';
+      const isBlack = String(plateStr).toLowerCase().includes('hitam');
+      const clean = String(plateStr).replace(/\s*\((Merah|Hitam)\)/i, '').trim();
+      return renderPlateBadge(clean, isBlack ? 'BLACK' : 'RED', true);
+    }
+
+    function getCarPlateOptions(car) {
+      if (!car) return [];
+      const opts = [{ value: `${car.plate} (Merah)`, label: `🔴 ${car.plate} (Plat Merah / Utama)`, isBlack: false }];
+      if (car.hasDualPlate && car.plateBlack) {
+        opts.push({ value: `${car.plateBlack} (Hitam)`, label: `⚫ ${car.plateBlack} (Plat Hitam / Khusus)`, isBlack: true });
+      }
+      return opts;
+    }
+
+    function syncModalPlateSelector(carSelectId, plateSelectId, preferredPlate = '') {
+      const carId = document.getElementById(carSelectId)?.value;
+      const plateSel = document.getElementById(plateSelectId);
+      if (!plateSel) return;
+      const car = (state.data.cars || []).find(c => c.id === carId);
+      const opts = getCarPlateOptions(car);
+      plateSel.innerHTML = opts.length === 0
+        ? `<option value="">-- Pilih Kendaraan --</option>`
+        : opts.map(o => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join('');
+      if (preferredPlate && opts.some(o => o.value === preferredPlate)) {
+        plateSel.value = preferredPlate;
+      } else if (car && car.hasDualPlate && car.plateBlack && car.activePlate === 'BLACK') {
+        plateSel.value = `${car.plateBlack} (Hitam)`;
+      }
+    }
+
+    async function toggleCarActivePlate(carId) {
+      const car = (state.data.cars || []).find(c => c.id === carId);
+      if (!car || !car.hasDualPlate || !car.plateBlack) return;
+      const nextActive = car.activePlate === 'BLACK' ? 'RED' : 'BLACK';
+      const res = await apiCall('saveRecord', { entity: 'Cars', record: { ...car, activePlate: nextActive } });
+      showToast(
+        res.ok
+          ? `Plat aktif ${car.brand} ${car.model} ditukar ke ${nextActive === 'BLACK' ? `Plat Hitam (${car.plateBlack})` : `Plat Merah (${car.plate})`}.`
+          : res.message,
+        res.ok ? 'success' : 'error'
+      );
+      if (res.ok) { await refreshAllData(); renderApp(); }
+    }
+
+    function computeFleetReminders(filterCarId = 'ALL') {
+      const reminders = [];
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const cars = state.data.cars || [];
+      const targetCars = filterCarId === 'ALL' ? cars : cars.filter(c => c.id === filterCarId);
+
+      const evalDate = (dueDateStr, warnDays = 30) => {
+        if (!dueDateStr) return null;
+        const p = String(dueDateStr).split('-');
+        if (p.length !== 3) return null;
+        const d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+        d.setHours(0, 0, 0, 0);
+        const diffDays = Math.ceil((d - today) / 86400000);
+        let status = 'SAFE';
+        if (diffDays < 0) status = 'OVERDUE';
+        else if (diffDays <= warnDays) status = 'SOON';
+        return { diffDays, status };
+      };
+
+      targetCars.forEach(c => {
+        if (c.taxAnnual) {
+          const ev = evalDate(c.taxAnnual, 30);
+          if (ev) reminders.push({
+            id: `rem-tax-ann-${c.id}`, carId: c.id, car: c, kind: 'TAX_ANNUAL',
+            title: 'Pajak STNK Tahunan (Plat Merah)',
+            plateBadge: renderPlateBadge(c.plate, 'RED', true),
+            dueDate: c.taxAnnual, diffDays: ev.diffDays, status: ev.status,
+            statusLabel: ev.diffDays < 0 ? `Terlambat ${Math.abs(ev.diffDays)} hari` : `Sisa ${ev.diffDays} hari`,
+            actionType: 'TAX', prefillCategory: 'Pajak STNK Tahunan (Plat Merah)', prefillPlate: `${c.plate} (Merah)`
+          });
+        }
+        if (c.tax5yr) {
+          const ev = evalDate(c.tax5yr, 60);
+          if (ev) reminders.push({
+            id: `rem-tax-5yr-${c.id}`, carId: c.id, car: c, kind: 'TAX_5YR',
+            title: 'Pajak 5 Tahunan / Ganti Kaleng (Plat Merah)',
+            plateBadge: renderPlateBadge(c.plate, 'RED', true),
+            dueDate: c.tax5yr, diffDays: ev.diffDays, status: ev.status,
+            statusLabel: ev.diffDays < 0 ? `Terlambat ${Math.abs(ev.diffDays)} hari` : `Sisa ${ev.diffDays} hari`,
+            actionType: 'TAX', prefillCategory: 'Pajak 5 Tahunan (Ganti Kaleng)', prefillPlate: `${c.plate} (Merah)`
+          });
+        }
+        if (c.hasDualPlate && c.plateBlack && c.taxBlack) {
+          const ev = evalDate(c.taxBlack, 30);
+          if (ev) reminders.push({
+            id: `rem-tax-blk-${c.id}`, carId: c.id, car: c, kind: 'TAX_BLACK',
+            title: 'Perpanjangan STNK Plat Hitam / Khusus',
+            plateBadge: renderPlateBadge(c.plateBlack, 'BLACK', true),
+            dueDate: c.taxBlack, diffDays: ev.diffDays, status: ev.status,
+            statusLabel: ev.diffDays < 0 ? `Terlambat ${Math.abs(ev.diffDays)} hari` : `Sisa ${ev.diffDays} hari`,
+            actionType: 'TAX', prefillCategory: 'Perpanjangan Plat Hitam/Khusus', prefillPlate: `${c.plateBlack} (Hitam)`
+          });
+        }
+        if (c.nextServiceKm || c.nextServiceDate) {
+          const remKm = c.nextServiceKm ? (Number(c.nextServiceKm) - Number(c.odometer || 0)) : null;
+          const evDate = c.nextServiceDate ? evalDate(c.nextServiceDate, 14) : null;
+          let status = 'SAFE';
+          if ((remKm !== null && remKm <= 0) || (evDate && evDate.status === 'OVERDUE')) status = 'OVERDUE';
+          else if ((remKm !== null && remKm <= 500) || (evDate && evDate.status === 'SOON')) status = 'SOON';
+          const parts = [];
+          if (remKm !== null) parts.push(remKm <= 0 ? `Lewat ${formatNumber(Math.abs(remKm))} km` : `Sisa ${formatNumber(remKm)} km`);
+          if (evDate) parts.push(evDate.diffDays < 0 ? `Lewat ${Math.abs(evDate.diffDays)} hari` : `Sisa ${evDate.diffDays} hari`);
+          reminders.push({
+            id: `rem-srv-${c.id}`, carId: c.id, car: c, kind: 'SERVICE',
+            title: 'Jadwal Servis Berkala',
+            plateBadge: renderCarPlatesBadges(c, true),
+            dueDate: c.nextServiceDate || '', dueKm: c.nextServiceKm || null,
+            diffDays: evDate ? evDate.diffDays : 9999, status, statusLabel: parts.join(' | ') || 'Terjadwal',
+            actionType: 'SERVICE'
+          });
+        }
+        if (c.insuranceDate) {
+          const ev = evalDate(c.insuranceDate, 30);
+          if (ev) reminders.push({
+            id: `rem-ins-${c.id}`, carId: c.id, car: c, kind: 'INSURANCE',
+            title: 'Jatuh Tempo Asuransi / KIR',
+            plateBadge: renderCarPlatesBadges(c, true),
+            dueDate: c.insuranceDate, diffDays: ev.diffDays, status: ev.status,
+            statusLabel: ev.diffDays < 0 ? `Terlambat ${Math.abs(ev.diffDays)} hari` : `Sisa ${ev.diffDays} hari`,
+            actionType: 'TAX', prefillCategory: 'Asuransi', prefillPlate: `${c.plate} (Merah)`
+          });
+        }
+      });
+
+      (state.data.customReminders || []).forEach(cr => {
+        if (!cr || cr.done) return;
+        if (filterCarId !== 'ALL' && cr.carId !== filterCarId) return;
+        const c = cars.find(x => x.id === cr.carId);
+        if (!c) return;
+        const remKm = cr.dueKm ? (Number(cr.dueKm) - Number(c.odometer || 0)) : null;
+        const evDate = cr.dueDate ? evalDate(cr.dueDate, 14) : null;
+        let status = 'SAFE';
+        if ((remKm !== null && remKm <= 0) || (evDate && evDate.status === 'OVERDUE')) status = 'OVERDUE';
+        else if ((remKm !== null && remKm <= 500) || (evDate && evDate.status === 'SOON')) status = 'SOON';
+        const parts = [];
+        if (remKm !== null) parts.push(remKm <= 0 ? `Lewat ${formatNumber(Math.abs(remKm))} km` : `Sisa ${formatNumber(remKm)} km`);
+        if (evDate) parts.push(evDate.diffDays < 0 ? `Lewat ${Math.abs(evDate.diffDays)} hari` : `Sisa ${evDate.diffDays} hari`);
+        reminders.push({
+          id: cr.id, customId: cr.id, carId: c.id, car: c, kind: 'CUSTOM',
+          title: cr.title, notes: cr.notes || '', plateBadge: renderCarPlatesBadges(c, true),
+          dueDate: cr.dueDate || '', dueKm: cr.dueKm || null,
+          diffDays: evDate ? evDate.diffDays : 9999, status, statusLabel: parts.join(' | ') || 'Pengingat Aktif',
+          actionType: 'CUSTOM'
+        });
+      });
+
+      const order = { OVERDUE: 0, SOON: 1, SAFE: 2 };
+      reminders.sort((a, b) => (order[a.status] - order[b.status]) || (a.diffDays - b.diffDays));
+      return reminders;
+    }
+
+    function buildFleetICSEvent(title, desc, dateStr) {
+      const dt = String(dateStr || '').replace(/-/g, '');
+      return [
+        'BEGIN:VEVENT',
+        `UID:simkendis-${Date.now()}-${Math.floor(Math.random() * 9999)}@bapengda.jatim`,
+        `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').split('.')[0]}Z`,
+        `DTSTART;VALUE=DATE:${dt}`,
+        `SUMMARY:[SIMKENDIS] ${title}`,
+        `DESCRIPTION:${desc}`,
+        'END:VEVENT'
+      ].join('\r\n');
+    }
+
+    function exportSingleReminderICS(title, carLabel, dateStr) {
+      if (!dateStr) return;
+      const content = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SIMKENDIS Bapengda//ID\r\n${buildFleetICSEvent(`${title} - ${carLabel}`, `Pengingat kendaraan ${carLabel}`, dateStr)}\r\nEND:VCALENDAR`;
+      downloadPlainTextFile(`Pengingat_${dateStr}.ics`, content, 'text/calendar;charset=utf-8');
+    }
+
+    function exportAllFleetRemindersICS() {
+      const rems = computeFleetReminders(state.fleetCarFilter || 'ALL').filter(r => r.dueDate);
+      if (!rems.length) return showToast('Tidak ada pengingat bertanggal untuk diekspor.', 'error');
+      const events = rems.map(r => buildFleetICSEvent(`${r.title} (${r.car.brand} ${r.car.model})`, `Status: ${r.statusLabel}`, r.dueDate)).join('\r\n');
+      const content = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SIMKENDIS Bapengda//ID\r\n${events}\r\nEND:VCALENDAR`;
+      downloadPlainTextFile('SIMKENDIS_Semua_Pengingat.ics', content, 'text/calendar;charset=utf-8');
+    }
+
+    function requestFleetBrowserNotification() {
+      if (!('Notification' in window)) return showToast('Browser ini tidak mendukung Web Notification.', 'error');
+      Notification.requestPermission().then(perm => {
+        if (perm === 'granted') {
+          const urgent = computeFleetReminders().filter(r => r.status === 'OVERDUE' || r.status === 'SOON');
+          const msg = urgent.length > 0
+            ? `Ada ${urgent.length} pengingat mendesak: ${urgent[0].title} (${urgent[0].car.plate}) - ${urgent[0].statusLabel}`
+            : 'Seluruh jadwal pajak STNK & servis armada dalam kondisi aman.';
+          new Notification('SIMKENDIS — Pengingat Kendaraan', { body: msg });
+          showToast('Notifikasi browser aktif & telah diuji!', 'success');
+        } else {
+          showToast('Izin notifikasi ditolak browser.', 'error');
+        }
+      });
     }
 
     function getUserName(userId) {
@@ -3711,7 +3962,7 @@ self.addEventListener('fetch', (event) => {
       const cachedSnapshot = await loadLocalDBCache();
       if (cachedSnapshot && cachedSnapshot.collections) {
         const c = cachedSnapshot.collections;
-        ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services'].forEach(ent => {
+        ['Users', 'Cars', 'Guests', 'Reservations', 'Taxes', 'Fuels', 'Services', 'CustomReminders'].forEach(ent => {
           if (Array.isArray(c[ent])) memoryDB[ent] = c[ent];
         });
         if (c.Settings && typeof c.Settings === 'object') {
@@ -3745,6 +3996,7 @@ self.addEventListener('fetch', (event) => {
           taxes: memoryDB.Taxes,
           fuels: memoryDB.Fuels,
           services: memoryDB.Services,
+          customReminders: memoryDB.CustomReminders || [],
           settings: memoryDB.Settings
         };
         const savedPage = loadActivePage();
@@ -3754,6 +4006,9 @@ self.addEventListener('fetch', (event) => {
         } else if (savedUser.role === 'pimpinan') {
           const allowedPimpinanPages = ['dashboard', 'pimpinan_assignments', 'pimpinan_profile'];
           state.currentPage = allowedPimpinanPages.includes(savedPage) ? savedPage : 'dashboard';
+        } else if (savedUser.role === 'pengelola') {
+          const allowedPengelolaPages = ['dashboard', 'fleet_reminders', 'fleet_fuels', 'fleet_services', 'fleet_taxes', 'fleet_garage', 'fleet_profile'];
+          state.currentPage = allowedPengelolaPages.includes(savedPage) ? savedPage : 'dashboard';
         } else {
           state.currentPage = savedPage || 'dashboard';
         }
@@ -3810,6 +4065,9 @@ self.addEventListener('fetch', (event) => {
       } else if (state.user && state.user.role === 'pimpinan') {
         const allowedPimpinanPages = ['dashboard', 'pimpinan_assignments', 'pimpinan_profile'];
         if (!allowedPimpinanPages.includes(page)) page = 'dashboard';
+      } else if (state.user && state.user.role === 'pengelola') {
+        const allowedPengelolaPages = ['dashboard', 'fleet_reminders', 'fleet_fuels', 'fleet_services', 'fleet_taxes', 'fleet_garage', 'fleet_profile'];
+        if (!allowedPengelolaPages.includes(page)) page = 'dashboard';
       }
       state.currentPage = page;
       saveActivePage(page);
@@ -3867,6 +4125,8 @@ self.addEventListener('fetch', (event) => {
       setTimeout(() => {
         if (state.charts.cost) state.charts.cost.resize();
         if (state.charts.res) state.charts.res.resize();
+        if (state.charts.fleetCategory) state.charts.fleetCategory.resize();
+        if (state.charts.fleetMonthly) state.charts.fleetMonthly.resize();
       }, 310);
     }
 
@@ -3905,6 +4165,8 @@ self.addEventListener('fetch', (event) => {
       root.innerHTML = renderMainShell();
       if (state.currentPage === 'dashboard' && state.user.role === 'admin') {
         setTimeout(initDashboardCharts, 0);
+      } else if (state.currentPage === 'dashboard' && state.user.role === 'pengelola') {
+        setTimeout(initFleetOpsCharts, 0);
       }
     }
 
@@ -4330,30 +4592,47 @@ self.addEventListener('fetch', (event) => {
     function getRoleLabel(role) {
       if (role === 'admin') return 'Admin Pusat';
       if (role === 'pimpinan') return 'Pimpinan';
+      if (role === 'pengelola') return 'Pengelola Servis, Pajak & BBM';
       return 'Driver';
     }
 
     function getRoleBadgeClass(role) {
       if (role === 'admin') return 'bg-indigo-100 text-indigo-800';
       if (role === 'pimpinan') return 'bg-amber-100 text-amber-800';
+      if (role === 'pengelola') return 'bg-emerald-100 text-emerald-800';
       return 'bg-blue-100 text-blue-700';
     }
 
     function renderMainShell() {
       const isAdmin = state.user.role === 'admin';
       const isPimpinan = state.user.role === 'pimpinan';
-      const unreadCount = (isAdmin || isPimpinan) ? 0 : getDriverUnreadNotifications().length;
+      const isPengelola = state.user.role === 'pengelola';
+      const unreadCount = (isAdmin || isPimpinan || isPengelola) ? 0 : getDriverUnreadNotifications().length;
+      const urgentReminderCount = (isAdmin || isPengelola)
+        ? computeFleetReminders().filter(r => r.status === 'OVERDUE' || r.status === 'SOON').length
+        : 0;
       const gasReady = isGASConfigured();
 
       const adminMenus = [
         { id: 'dashboard', label: 'Dashboard Admin', short: 'Dashboard', icon: '📊' },
         { id: 'admin_users', label: 'Manajemen User', short: 'User', icon: '👥' },
         { id: 'admin_reservations', label: 'Reservasi & Penugasan', short: 'Reservasi', icon: '📅' },
-        { id: 'admin_cars', label: 'Master Mobil', short: 'Mobil', icon: '🚘' },
+        { id: 'admin_reminders', label: 'Pusat Pengingat STNK & Servis', short: 'Pengingat', icon: '🔔', badge: urgentReminderCount },
+        { id: 'admin_cars', label: 'Master Mobil (Dual-Plate)', short: 'Mobil', icon: '🚘' },
         { id: 'admin_taxes', label: 'History Pajak', short: 'Pajak', icon: '🧾' },
         { id: 'admin_trips', label: 'Perjalanan, BBM & Service', short: 'Operasional', icon: '🛣️' },
         { id: 'admin_reports', label: 'Laporan', short: 'Laporan', icon: '📑' },
         { id: 'admin_settings', label: 'Pengaturan', short: 'Pengaturan', icon: '⚙️' }
+      ];
+
+      const pengelolaMenus = [
+        { id: 'dashboard', label: 'Dashboard Servis, Pajak & BBM', short: 'Dashboard', icon: '🛠️' },
+        { id: 'fleet_reminders', label: 'Pusat Pengingat', short: 'Pengingat', icon: '🔔', badge: urgentReminderCount },
+        { id: 'fleet_fuels', label: 'Log BBM (Refuel)', short: 'BBM', icon: '⛽' },
+        { id: 'fleet_services', label: 'Servis & Perawatan', short: 'Servis', icon: '🔧' },
+        { id: 'fleet_taxes', label: 'Pajak & Pengeluaran', short: 'Pajak', icon: '🧾' },
+        { id: 'fleet_garage', label: 'Garasi Dual-Plate', short: 'Garasi', icon: '🚘' },
+        { id: 'fleet_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
       ];
 
       const pimpinanMenus = [
@@ -4369,20 +4648,29 @@ self.addEventListener('fetch', (event) => {
         { id: 'driver_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
       ];
 
-      const menus = isAdmin ? adminMenus : isPimpinan ? pimpinanMenus : driverMenus;
+      const menus = isAdmin ? adminMenus : isPengelola ? pengelolaMenus : isPimpinan ? pimpinanMenus : driverMenus;
       const activeMenu = menus.find(m => m.id === state.currentPage) || menus[0];
-      const mobileBottomMenus = isAdmin ? menus.slice(0, 4) : menus;
+      const mobileBottomMenus = isAdmin ? menus.slice(0, 4) : isPengelola ? menus.slice(0, 5) : menus;
 
       let contentHtml = '';
       if (isAdmin) {
         if (state.currentPage === 'admin_users') contentHtml = renderAdminUsers();
         else if (state.currentPage === 'admin_reservations') contentHtml = renderAdminReservations();
+        else if (state.currentPage === 'admin_reminders') contentHtml = renderFleetRemindersPage();
         else if (state.currentPage === 'admin_cars') contentHtml = renderAdminCars();
         else if (state.currentPage === 'admin_taxes') contentHtml = renderAdminTaxes();
         else if (state.currentPage === 'admin_trips') contentHtml = renderAdminTripsModule();
         else if (state.currentPage === 'admin_reports') contentHtml = renderAdminReports();
         else if (state.currentPage === 'admin_settings') contentHtml = renderAdminSettings();
         else contentHtml = renderAdminDashboard();
+      } else if (isPengelola) {
+        if (state.currentPage === 'fleet_reminders') contentHtml = renderFleetRemindersPage();
+        else if (state.currentPage === 'fleet_fuels') contentHtml = `${renderFleetCarSelectorBar()}${renderFuelTable(true)}`;
+        else if (state.currentPage === 'fleet_services') contentHtml = `${renderFleetCarSelectorBar()}${renderServiceTable(true)}`;
+        else if (state.currentPage === 'fleet_taxes') contentHtml = `${renderFleetCarSelectorBar()}${renderAdminTaxes()}`;
+        else if (state.currentPage === 'fleet_garage') contentHtml = renderAdminCars();
+        else if (state.currentPage === 'fleet_profile') contentHtml = renderAccountProfileView();
+        else contentHtml = renderFleetOpsDashboard();
       } else if (isPimpinan) {
         if (state.currentPage === 'pimpinan_assignments') contentHtml = renderPimpinanAssignments();
         else if (state.currentPage === 'pimpinan_profile') contentHtml = renderPimpinanProfile();
@@ -4404,7 +4692,7 @@ self.addEventListener('fetch', (event) => {
                 ${renderJatimLogo('w-11 h-11 drop-shadow-sm')}
                 <div>
                   <p class="text-sm font-extrabold text-white tracking-wide">SIMKENDIS</p>
-                  <p class="text-[11px] text-sky-300 font-medium">${isAdmin ? 'Admin Pusat' : isPimpinan ? 'Panel Pimpinan' : 'Panel Driver'}</p>
+                  <p class="text-[11px] text-sky-300 font-medium">${isAdmin ? 'Admin Pusat' : isPengelola ? 'Servis, Pajak & BBM' : isPimpinan ? 'Panel Pimpinan' : 'Panel Driver'}</p>
                 </div>
               </div>
               <button onclick="closeMobileSidebar()" aria-label="Tutup Menu" class="lg:hidden p-2 rounded-xl text-blue-300 hover:text-white hover:bg-blue-800/70 transition">
@@ -4944,6 +5232,7 @@ self.addEventListener('fetch', (event) => {
               <label class="block text-xs font-bold text-blue-950 mb-1">Role</label>
               <select id="f-u-role" onchange="toggleUserAvailabilityField()" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
                 <option value="driver" ${u.role === 'driver' ? 'selected' : ''}>Driver</option>
+                <option value="pengelola" ${u.role === 'pengelola' ? 'selected' : ''}>Pengelola Servis, Pajak &amp; BBM</option>
                 <option value="pimpinan" ${u.role === 'pimpinan' ? 'selected' : ''}>Pimpinan</option>
                 <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin Pusat</option>
               </select>
@@ -6095,16 +6384,35 @@ self.addEventListener('fetch', (event) => {
       });
     }
 
-    // 8.4 ADMIN: MASTER MOBIL
+    // 8.4 ADMIN / PENGELOLA: MASTER MOBIL & DUAL-PLATE
+    function toggleCarDualPlateFields() {
+      const checked = document.getElementById('f-c-dual')?.checked;
+      const box = document.getElementById('f-c-dual-box');
+      const blackEl = document.getElementById('f-c-plate-black');
+      if (!box) return;
+      if (checked) {
+        box.classList.remove('hidden');
+        if (blackEl) blackEl.required = true;
+      } else {
+        box.classList.add('hidden');
+        if (blackEl) blackEl.required = false;
+      }
+    }
+
     function renderAdminCars() {
-      const q = state.searchQuery.toLowerCase();
-      const list = state.data.cars.filter(c =>
-        c.plate.toLowerCase().includes(q) || c.brand.toLowerCase().includes(q) || c.model.toLowerCase().includes(q)
+      const q = (state.searchQuery || '').toLowerCase();
+      const list = (state.data.cars || []).filter(c =>
+        String(c.plate || '').toLowerCase().includes(q) ||
+        String(c.plateBlack || '').toLowerCase().includes(q) ||
+        String(c.brand || '').toLowerCase().includes(q) ||
+        String(c.model || '').toLowerCase().includes(q)
       );
       return `
         <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
           <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <input type="text" value="${escapeHtml(state.searchQuery)}" oninput="state.searchQuery=this.value;renderApp()" placeholder="Cari plat nomor, merk, model..." class="px-4 py-2.5 rounded-xl border border-blue-200 text-sm w-full sm:w-72 outline-none focus:border-blue-600" />
+            <div>
+              <input type="text" value="${escapeHtml(state.searchQuery)}" oninput="state.searchQuery=this.value;renderApp()" placeholder="Cari plat merah, plat hitam, merk, model..." class="px-4 py-2.5 rounded-xl border border-blue-200 text-sm w-full sm:w-80 outline-none focus:border-blue-600" />
+            </div>
             <button onclick="openCarForm()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-sm font-bold transition shadow-xs">+ Tambah Mobil</button>
           </div>
 
@@ -6113,13 +6421,15 @@ self.addEventListener('fetch', (event) => {
               <div class="p-4 space-y-2.5">
                 <div class="flex items-start justify-between gap-2">
                   <div>
-                    <span class="px-2.5 py-0.5 rounded-md bg-blue-950 text-white font-mono text-xs font-bold">${escapeHtml(c.plate)}</span>
-                    <p class="font-bold text-blue-950 text-sm mt-1">${escapeHtml(c.brand)} ${escapeHtml(c.model)}</p>
+                    <div class="flex flex-wrap items-center gap-1.5">${renderCarPlatesBadges(c, true)}</div>
+                    <p class="font-bold text-blue-950 text-sm mt-1.5">${escapeHtml(c.brand)} ${escapeHtml(c.model)}</p>
                   </div>
                   <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${c.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${c.status === 'active' ? 'Aktif' : 'Non-Aktif'}</span>
                 </div>
-                <p class="text-xs text-slate-500">Tahun ${c.year} &bull; ${escapeHtml(c.color)} &bull; ${escapeHtml(c.fuelType)} (${formatNumber(c.odometer)} km)</p>
+                <p class="text-xs text-slate-500">Tahun ${c.year} | ${escapeHtml(c.fuelType)} | ${formatNumber(c.odometer)} km</p>
+                ${(c.taxAnnual || c.nextServiceKm) ? `<p class="text-[11px] text-slate-500">${c.taxAnnual ? `STNK: <strong>${formatDateID(c.taxAnnual)}</strong>` : ''} ${c.nextServiceKm ? ` | Target Servis: <strong>${formatNumber(c.nextServiceKm)} km</strong>` : ''}</p>` : ''}
                 <div class="flex flex-wrap gap-1.5 pt-1">
+                  ${c.hasDualPlate && c.plateBlack ? `<button onclick="toggleCarActivePlate('${c.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold">Tukar Plat</button>` : ''}
                   <button onclick="viewCarDetail('${c.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700">Detail</button>
                   <button onclick="openCarForm('${c.id}')" class="flex-1 py-1.5 rounded-lg bg-blue-50 text-xs font-semibold text-blue-700">Edit</button>
                   <button onclick="toggleEntityStatus('Cars','${c.id}')" class="flex-1 py-1.5 rounded-lg bg-sky-50 text-xs font-semibold text-sky-700">${c.status === 'active' ? 'Non-Aktif' : 'Aktifkan'}</button>
@@ -6133,9 +6443,9 @@ self.addEventListener('fetch', (event) => {
             <table class="w-full text-left text-sm">
               <thead class="bg-blue-50/70 text-xs text-blue-900/70 uppercase">
                 <tr>
-                  <th class="px-5 py-3.5">Plat Nomor</th>
+                  <th class="px-5 py-3.5">Plat Nomor (Merah / Hitam)</th>
                   <th class="px-5 py-3.5">Kendaraan</th>
-                  <th class="px-5 py-3.5">BBM &amp; Odometer</th>
+                  <th class="px-5 py-3.5">BBM, Odometer &amp; Pengingat</th>
                   <th class="px-5 py-3.5">Status</th>
                   <th class="px-5 py-3.5 text-right">Aksi</th>
                 </tr>
@@ -6143,14 +6453,17 @@ self.addEventListener('fetch', (event) => {
               <tbody class="divide-y divide-blue-50">
                 ${list.map(c => `
                   <tr class="hover:bg-blue-50/40">
-                    <td class="px-5 py-3.5"><span class="px-2.5 py-1 rounded-lg bg-blue-950 text-white font-mono text-xs font-bold">${escapeHtml(c.plate)}</span></td>
+                    <td class="px-5 py-3.5">
+                      <div class="flex flex-wrap items-center gap-1.5">${renderCarPlatesBadges(c, false)}</div>
+                      ${c.hasDualPlate && c.plateBlack ? `<button onclick="toggleCarActivePlate('${c.id}')" class="mt-1.5 text-[11px] font-bold text-blue-600 hover:underline">🔄 Tukar Plat Aktif (${c.activePlate === 'BLACK' ? 'Hitam' : 'Merah'})</button>` : ''}
+                    </td>
                     <td class="px-5 py-3.5">
                       <p class="font-bold text-blue-950">${escapeHtml(c.brand)} ${escapeHtml(c.model)}</p>
-                      <p class="text-xs text-slate-400">Tahun ${c.year} &bull; ${escapeHtml(c.color)}</p>
+                      <p class="text-xs text-slate-400">Tahun ${c.year} | ${escapeHtml(c.color || '-')}</p>
                     </td>
                     <td class="px-5 py-3.5 text-slate-600">
-                      <p class="font-medium">${escapeHtml(c.fuelType)}</p>
-                      <p class="text-xs text-slate-400">${formatNumber(c.odometer)} km</p>
+                      <p class="font-medium">${escapeHtml(c.fuelType)} &mdash; <strong>${formatNumber(c.odometer)} km</strong></p>
+                      <p class="text-[11px] text-slate-500">${c.taxAnnual ? `STNK: ${formatDateID(c.taxAnnual)}` : 'STNK belum diset'}${c.nextServiceKm ? ` | Servis: ${formatNumber(c.nextServiceKm)} km` : ''}</p>
                     </td>
                     <td class="px-5 py-3.5"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${c.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${c.status === 'active' ? 'Aktif' : 'Non-Aktif'}</span></td>
                     <td class="px-5 py-3.5 text-right space-x-1 whitespace-nowrap">
@@ -6169,24 +6482,61 @@ self.addEventListener('fetch', (event) => {
     }
 
     function openCarForm(id = null) {
-      const c = id ? state.data.cars.find(x => x.id === id) : { plate: '', brand: '', model: '', year: 2024, color: '', fuelType: 'Pertamax', odometer: 0, notes: '', status: 'active' };
-      openModal(id ? 'Edit Data Mobil' : 'Tambah Mobil Dinas', `
+      const c = id ? state.data.cars.find(x => x.id === id) : {
+        plate: '', hasDualPlate: false, plateBlack: '', activePlate: 'RED',
+        brand: '', model: '', year: 2024, color: '', fuelType: 'Pertamax', odometer: 0, vin: '',
+        taxAnnual: '', tax5yr: '', taxBlack: '', nextServiceKm: '', nextServiceDate: '', insuranceDate: '', notes: '', status: 'active'
+      };
+      openModal(id ? 'Edit Data Mobil & Dual-Plate' : 'Tambah Mobil Dinas', `
         <form onsubmit="saveCarForm(event, '${id || ''}')" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Plat Nomor</label><input id="f-c-plate" required value="${escapeHtml(c.plate)}" placeholder="L 1234 AP" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Merk</label><input id="f-c-brand" required value="${escapeHtml(c.brand)}" placeholder="Toyota" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Model / Tipe</label><input id="f-c-model" required value="${escapeHtml(c.model)}" placeholder="Innova Zenix" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Merk *</label><input id="f-c-brand" required value="${escapeHtml(c.brand)}" placeholder="Toyota" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Model / Tipe *</label><input id="f-c-model" required value="${escapeHtml(c.model)}" placeholder="Innova Zenix" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Tahun</label><input id="f-c-year" type="number" required value="${c.year}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Warna</label><input id="f-c-color" value="${escapeHtml(c.color)}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Warna</label><input id="f-c-color" value="${escapeHtml(c.color || '')}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div>
-              <label class="block text-xs font-bold text-blue-950 mb-1">Jenis BBM</label>
+              <label class="block text-xs font-bold text-blue-950 mb-1">Jenis BBM Default</label>
               <select id="f-c-fuel" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
-                ${['Pertalite', 'Pertamax', 'Pertamax Turbo', 'Dexlite', 'Pertamina Dex', 'Listrik'].map(f => `<option ${c.fuelType === f ? 'selected' : ''}>${f}</option>`).join('')}
+                ${['Pertalite', 'Pertamax', 'Pertamax Turbo', 'Dexlite', 'Pertamina Dex', 'Bio Solar', 'Listrik'].map(f => `<option ${c.fuelType === f ? 'selected' : ''}>${f}</option>`).join('')}
               </select>
             </div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Odometer (km)</label><input id="f-c-odo" type="number" required value="${c.odometer}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Catatan</label><input id="f-c-notes" value="${escapeHtml(c.notes)}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Odometer Saat Ini (km)</label><input id="f-c-odo" type="number" required value="${c.odometer}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
           </div>
+
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-xs font-extrabold text-blue-950">Pengaturan Plat Nomor &amp; Jatuh Tempo STNK</p>
+              <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer select-none">
+                <input id="f-c-dual" type="checkbox" ${c.hasDualPlate ? 'checked' : ''} onchange="toggleCarDualPlateFields()" class="rounded border-slate-300 text-blue-600" />
+                <span>Memiliki Plat Ganda (Plat Hitam / Khusus)</span>
+              </label>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div><label class="block text-xs font-bold text-red-700 mb-1">Plat Merah / Utama *</label><input id="f-c-plate" required value="${escapeHtml(c.plate)}" placeholder="L 1234 AP" class="w-full px-3.5 py-2 rounded-xl border-2 border-red-200 bg-red-50/30 font-mono font-bold text-sm uppercase outline-none focus:border-red-500" /></div>
+              <div><label class="block text-xs font-bold text-blue-950 mb-1">Jatuh Tempo STNK Tahunan</label><input id="f-c-tax-annual" type="date" value="${escapeHtml(c.taxAnnual || '')}" class="w-full px-3.5 py-2 rounded-xl border border-blue-200 bg-white text-sm outline-none focus:border-blue-600" /></div>
+              <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Jatuh Tempo Pajak 5 Tahunan (Ganti Kaleng)</label><input id="f-c-tax-5yr" type="date" value="${escapeHtml(c.tax5yr || '')}" class="w-full px-3.5 py-2 rounded-xl border border-blue-200 bg-white text-sm outline-none focus:border-blue-600" /></div>
+            </div>
+            <div id="f-c-dual-box" class="${c.hasDualPlate ? '' : 'hidden'} pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div><label class="block text-xs font-bold text-slate-900 mb-1">Plat Hitam / Khusus *</label><input id="f-c-plate-black" ${c.hasDualPlate ? 'required' : ''} value="${escapeHtml(c.plateBlack || '')}" placeholder="L 1888 XX" class="w-full px-3 py-2 rounded-xl border-2 border-slate-700 bg-slate-900 text-white font-mono font-bold text-xs uppercase outline-none" /></div>
+              <div><label class="block text-xs font-bold text-slate-700 mb-1">Tempo STNK Plat Hitam</label><input id="f-c-tax-black" type="date" value="${escapeHtml(c.taxBlack || '')}" class="w-full px-3 py-2 rounded-xl border border-blue-200 bg-white text-xs outline-none" /></div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Plat Terpasang</label>
+                <select id="f-c-active-plate" class="w-full px-3 py-2 rounded-xl border border-blue-200 bg-white text-xs font-bold outline-none">
+                  <option value="RED" ${c.activePlate !== 'BLACK' ? 'selected' : ''}>Plat Merah</option>
+                  <option value="BLACK" ${c.activePlate === 'BLACK' ? 'selected' : ''}>Plat Hitam / Khusus</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Target Servis (km)</label><input id="f-c-srv-km" type="number" min="0" value="${escapeHtml(c.nextServiceKm || '')}" placeholder="30000" class="w-full px-3 py-2 rounded-xl border border-emerald-200 text-sm outline-none" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Target Tanggal Servis</label><input id="f-c-srv-date" type="date" value="${escapeHtml(c.nextServiceDate || '')}" class="w-full px-3 py-2 rounded-xl border border-emerald-200 text-sm outline-none" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Tempo Asuransi / KIR</label><input id="f-c-ins-date" type="date" value="${escapeHtml(c.insuranceDate || '')}" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-sm outline-none" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">No. Rangka / Kode Aset</label><input id="f-c-vin" value="${escapeHtml(c.vin || '')}" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-sm uppercase outline-none" /></div>
+            <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Catatan</label><input id="f-c-notes" value="${escapeHtml(c.notes || '')}" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-sm outline-none" /></div>
+          </div>
+
           <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
             <button type="button" onclick="closeModal()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold">Batal</button>
             <button type="submit" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">Simpan Mobil</button>
@@ -6198,16 +6548,28 @@ self.addEventListener('fetch', (event) => {
     async function saveCarForm(e, id) {
       e.preventDefault();
       const existing = id ? state.data.cars.find(x => x.id === id) : {};
+      const hasDual = Boolean(document.getElementById('f-c-dual')?.checked);
+      const srvKmVal = document.getElementById('f-c-srv-km')?.value;
       const record = {
         ...existing,
         id: id || '',
         plate: document.getElementById('f-c-plate').value.trim().toUpperCase(),
+        hasDualPlate: hasDual,
+        plateBlack: hasDual ? (document.getElementById('f-c-plate-black')?.value.trim().toUpperCase() || '') : '',
+        activePlate: hasDual ? (document.getElementById('f-c-active-plate')?.value || 'RED') : 'RED',
         brand: document.getElementById('f-c-brand').value.trim(),
         model: document.getElementById('f-c-model').value.trim(),
         year: Number(document.getElementById('f-c-year').value),
         color: document.getElementById('f-c-color').value.trim(),
         fuelType: document.getElementById('f-c-fuel').value,
         odometer: Number(document.getElementById('f-c-odo').value),
+        vin: document.getElementById('f-c-vin')?.value.trim().toUpperCase() || '',
+        taxAnnual: document.getElementById('f-c-tax-annual')?.value || '',
+        tax5yr: document.getElementById('f-c-tax-5yr')?.value || '',
+        taxBlack: hasDual ? (document.getElementById('f-c-tax-black')?.value || '') : '',
+        nextServiceKm: srvKmVal ? Number(srvKmVal) : '',
+        nextServiceDate: document.getElementById('f-c-srv-date')?.value || '',
+        insuranceDate: document.getElementById('f-c-ins-date')?.value || '',
         notes: document.getElementById('f-c-notes').value.trim(),
         status: existing.status || 'active'
       };
@@ -6221,35 +6583,64 @@ self.addEventListener('fetch', (event) => {
       if (!c) return;
       openModal('Detail Mobil Dinas', `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-blue-50/60 border border-blue-100 text-sm">
-          <div><span class="text-xs text-blue-600/80">Plat Nomor</span><p class="font-mono font-bold text-blue-950">${escapeHtml(c.plate)}</p></div>
+          <div><span class="text-xs text-blue-600/80">Plat Nomor</span><div class="mt-1 flex flex-wrap gap-1.5">${renderCarPlatesBadges(c, false)}</div></div>
           <div><span class="text-xs text-blue-600/80">Status</span><p class="font-bold text-blue-950">${c.status === 'active' ? 'Aktif' : 'Non-Aktif'}</p></div>
           <div><span class="text-xs text-blue-600/80">Merk / Model</span><p class="font-bold text-blue-950">${escapeHtml(c.brand)} ${escapeHtml(c.model)}</p></div>
-          <div><span class="text-xs text-blue-600/80">Tahun / Warna</span><p class="font-semibold">${c.year} &bull; ${escapeHtml(c.color)}</p></div>
+          <div><span class="text-xs text-blue-600/80">Tahun / Warna</span><p class="font-semibold">${c.year} (${escapeHtml(c.color || '-')})</p></div>
           <div><span class="text-xs text-blue-600/80">Bahan Bakar</span><p class="font-semibold">${escapeHtml(c.fuelType)}</p></div>
           <div><span class="text-xs text-blue-600/80">Odometer</span><p class="font-semibold">${formatNumber(c.odometer)} km</p></div>
+          <div><span class="text-xs text-blue-600/80">STNK Tahunan / 5 Thn</span><p class="font-semibold">${formatDateID(c.taxAnnual)} / ${formatDateID(c.tax5yr)}</p></div>
+          <div><span class="text-xs text-blue-600/80">Target Servis Berikutnya</span><p class="font-semibold">${c.nextServiceKm ? formatNumber(c.nextServiceKm) + ' km' : '-'} (${formatDateID(c.nextServiceDate)})</p></div>
           <div class="sm:col-span-2"><span class="text-xs text-blue-600/80">Catatan</span><p class="text-slate-700">${escapeHtml(c.notes || '-')}</p></div>
         </div>
       `);
     }
 
-    // 8.5 ADMIN: HISTORY PEMBAYARAN PAJAK
+    // 8.5 ADMIN / PENGELOLA: HISTORY PEMBAYARAN PAJAK & PENGELUARAN
+    function autoSuggestTaxFormExpiry() {
+      const cat = document.getElementById('f-t-category')?.value || '';
+      const baseStr = document.getElementById('f-t-date')?.value || getDateOffset(0);
+      const expEl = document.getElementById('f-t-exp');
+      if (!expEl) return;
+      const p = String(baseStr).split('-');
+      const d = p.length === 3 ? new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])) : new Date();
+      if (cat.includes('5 Tahunan')) {
+        d.setFullYear(d.getFullYear() + 5);
+        expEl.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      } else if (cat.includes('Tahunan') || cat.includes('Plat Hitam') || cat.includes('Asuransi') || cat.includes('KIR')) {
+        d.setFullYear(d.getFullYear() + 1);
+        expEl.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+    }
+
     function renderAdminTaxes() {
-      const list = state.data.taxes;
+      const carFilter = (state.user?.role === 'pengelola' && state.fleetCarFilter && state.fleetCarFilter !== 'ALL') ? state.fleetCarFilter : null;
+      const list = (state.data.taxes || []).filter(t => !carFilter || t.carId === carFilter);
       return `
         <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
           <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h3 class="text-sm font-extrabold text-blue-950">History Pembayaran Pajak Kendaraan</h3>
-            <button onclick="openTaxForm()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-sm font-bold shadow-xs">+ Tambah History Pajak</button>
+            <div>
+              <h3 class="text-sm font-extrabold text-blue-950">History Pajak Kendaraan &amp; Pengeluaran</h3>
+              <p class="text-[11px] text-slate-500">Mencatat pajak STNK/Plat Hitam/Asuransi otomatis memperbarui jatuh tempo pengingat kendaraan.</p>
+            </div>
+            <button onclick="openTaxForm()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-sm font-bold shadow-xs">+ Tambah Pajak / Biaya</button>
           </div>
 
           <div class="divide-y divide-blue-50 md:hidden">
-            ${list.map(t => `
+            ${list.length === 0 ? `<p class="p-6 text-center text-xs text-slate-400">Belum ada data pajak / pengeluaran.</p>` : list.map(t => `
               <div class="p-4 space-y-2">
                 <div class="flex items-start justify-between gap-2">
-                  <p class="font-bold text-blue-950 text-sm">${escapeHtml(getCarLabel(t.carId))}</p>
-                  <span class="font-extrabold text-blue-700 text-xs">${formatRupiah(t.amount)}</span>
+                  <div>
+                    <p class="font-bold text-blue-950 text-sm">${escapeHtml(getCarLabel(t.carId))}</p>
+                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                      ${t.plateUsed ? formatPlateUsedBadge(t.plateUsed) : ''}
+                      ${t.category ? `<span class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">${escapeHtml(t.category)}</span>` : ''}
+                    </div>
+                  </div>
+                  <span class="font-extrabold text-blue-700 text-xs shrink-0">${formatRupiah(t.amount)}</span>
                 </div>
-                <p class="text-xs text-slate-500">Bayar: <strong>${formatDateID(t.taxDate)}</strong> &bull; Tempo: ${formatDateID(t.expiryDate)}</p>
+                <p class="text-xs text-slate-500">Bayar: <strong>${formatDateID(t.taxDate)}</strong> | Tempo: ${formatDateID(t.expiryDate)}</p>
+                ${t.notes ? `<p class="text-xs text-slate-600">${escapeHtml(t.notes)}</p>` : ''}
                 ${t.attachmentName ? `<p class="text-xs text-blue-600">${t.attachmentStorage === 'gdrive' ? '☁️ Drive:' : '📎'} ${escapeHtml(t.attachmentName)}</p>` : ''}
                 <div class="flex gap-1.5 pt-1">
                   <button onclick="viewAttachmentRecord('Taxes','${t.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Detail</button>
@@ -6264,7 +6655,8 @@ self.addEventListener('fetch', (event) => {
             <table class="w-full text-left text-sm">
               <thead class="bg-blue-50/70 text-xs text-blue-900/70 uppercase">
                 <tr>
-                  <th class="px-5 py-3.5">Kendaraan</th>
+                  <th class="px-5 py-3.5">Kendaraan &amp; Plat Nota</th>
+                  <th class="px-5 py-3.5">Kategori &amp; Keterangan</th>
                   <th class="px-5 py-3.5">Tgl Bayar / Jatuh Tempo</th>
                   <th class="px-5 py-3.5">Nominal</th>
                   <th class="px-5 py-3.5">Lampiran</th>
@@ -6272,9 +6664,16 @@ self.addEventListener('fetch', (event) => {
                 </tr>
               </thead>
               <tbody class="divide-y divide-blue-50">
-                ${list.map(t => `
+                ${list.length === 0 ? `<tr><td colspan="6" class="px-5 py-8 text-center text-slate-400">Belum ada data pajak / pengeluaran.</td></tr>` : list.map(t => `
                   <tr class="hover:bg-blue-50/40">
-                    <td class="px-5 py-3.5 font-bold text-blue-950">${escapeHtml(getCarLabel(t.carId))}</td>
+                    <td class="px-5 py-3.5">
+                      <p class="font-bold text-blue-950">${escapeHtml(getCarLabel(t.carId))}</p>
+                      <div class="mt-1">${t.plateUsed ? formatPlateUsedBadge(t.plateUsed) : ''}</div>
+                    </td>
+                    <td class="px-5 py-3.5 text-xs">
+                      <span class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-bold">${escapeHtml(t.category || 'Pajak STNK')}</span>
+                      <p class="text-slate-600 mt-1 line-clamp-1">${escapeHtml(t.notes || '-')}</p>
+                    </td>
                     <td class="px-5 py-3.5 text-xs text-slate-600">Bayar: <strong>${formatDateID(t.taxDate)}</strong><br/>Tempo: ${formatDateID(t.expiryDate)}</td>
                     <td class="px-5 py-3.5 font-bold text-blue-700">${formatRupiah(t.amount)}</td>
                     <td class="px-5 py-3.5 text-xs text-blue-600">${t.attachmentName ? (t.attachmentStorage === 'gdrive' ? '☁️ Drive: ' : '📎 ') + escapeHtml(t.attachmentName) : '-'}</td>
@@ -6292,22 +6691,55 @@ self.addEventListener('fetch', (event) => {
       `;
     }
 
-    function openTaxForm(id = null) {
-      const t = (id ? state.data.taxes.find(x => x.id === id) : null) || { carId: state.data.cars[0]?.id || '', taxDate: getDateOffset(0), expiryDate: getDateOffset(365), amount: '', notes: '' };
-      openModal(id ? 'Edit History Pajak' : 'Tambah History Pajak', `
+    function openTaxForm(id = null, presetOpts = null) {
+      const defaultCarId = presetOpts?.carId || (state.fleetCarFilter && state.fleetCarFilter !== 'ALL' ? state.fleetCarFilter : state.data.cars[0]?.id || '');
+      const t = (id ? state.data.taxes.find(x => x.id === id) : null) || {
+        carId: defaultCarId,
+        plateUsed: presetOpts?.plateUsed || '',
+        category: presetOpts?.category || 'Pajak STNK Tahunan (Plat Merah)',
+        taxDate: getDateOffset(0),
+        expiryDate: getDateOffset(365),
+        amount: '',
+        notes: presetOpts?.notes || ''
+      };
+      const selectedCar = (state.data.cars || []).find(c => c.id === t.carId) || state.data.cars[0];
+      const plateOpts = getCarPlateOptions(selectedCar);
+      const cats = [
+        'Pajak STNK Tahunan (Plat Merah)',
+        'Pajak 5 Tahunan (Ganti Kaleng)',
+        'Perpanjangan Plat Hitam/Khusus',
+        'Asuransi',
+        'KIR / Uji Emisi',
+        'Tol & Parkir',
+        'Cuci & Detailing',
+        'Lainnya'
+      ];
+      openModal(id ? 'Edit History Pajak / Pengeluaran' : 'Tambah History Pajak / Pengeluaran', `
         <form onsubmit="saveTaxForm(event, '${id || ''}')" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div class="sm:col-span-2">
+            <div>
               <label class="block text-xs font-bold text-blue-950 mb-1">Kendaraan</label>
-              <select id="f-t-car" required class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+              <select id="f-t-car" required onchange="syncModalPlateSelector('f-t-car','f-t-plate')" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
                 ${state.data.cars.map(c => `<option value="${c.id}" ${t.carId === c.id ? 'selected' : ''}>${escapeHtml(c.plate)} - ${escapeHtml(c.brand)} ${escapeHtml(c.model)}</option>`).join('')}
               </select>
             </div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Tanggal Bayar</label><input id="f-t-date" type="date" required value="${t.taxDate}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Berlaku Sampai</label><input id="f-t-exp" type="date" required value="${t.expiryDate}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Nominal Pajak (Rp)</label><input id="f-t-amt" type="number" required value="${t.amount}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div class="sm:col-span-2">${renderAttachmentFieldHtml('f-t', t, 'Attachment (Struk/STNK)')}</div>
-            <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Keterangan</label><textarea id="f-t-notes" rows="2" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">${escapeHtml(t.notes)}</textarea></div>
+            <div>
+              <label class="block text-xs font-bold text-blue-950 mb-1">Plat Tertera di Nota</label>
+              <select id="f-t-plate" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+                ${plateOpts.map(o => `<option value="${escapeHtml(o.value)}" ${(t.plateUsed ? t.plateUsed === o.value : (selectedCar?.activePlate === 'BLACK' && o.isBlack)) ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-blue-950 mb-1">Kategori Pajak / Pengeluaran</label>
+              <select id="f-t-category" onchange="autoSuggestTaxFormExpiry()" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+                ${cats.map(cat => `<option value="${escapeHtml(cat)}" ${(t.category || cats[0]) === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`).join('')}
+              </select>
+            </div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Nominal (Rp)</label><input id="f-t-amt" type="number" required value="${t.amount}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Tanggal Bayar</label><input id="f-t-date" type="date" required value="${t.taxDate}" onchange="autoSuggestTaxFormExpiry()" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Jatuh Tempo Berikutnya</label><input id="f-t-exp" type="date" value="${t.expiryDate || ''}" class="w-full px-3.5 py-2.5 rounded-xl border border-amber-200 bg-amber-50/40 text-sm outline-none focus:border-blue-600" /></div>
+            <div class="sm:col-span-2">${renderAttachmentFieldHtml('f-t', t, 'Lampiran (Struk/STNK)')}</div>
+            <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Keterangan</label><textarea id="f-t-notes" rows="2" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">${escapeHtml(t.notes || '')}</textarea></div>
           </div>
           <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
             <button type="button" onclick="closeModal()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold">Batal</button>
@@ -6315,6 +6747,7 @@ self.addEventListener('fetch', (event) => {
           </div>
         </form>
       `);
+      if (presetOpts && !id) autoSuggestTaxFormExpiry();
     }
 
     async function saveTaxForm(e, id) {
@@ -6328,18 +6761,37 @@ self.addEventListener('fetch', (event) => {
           showToast('Pilih kendaraan terlebih dahulu.', 'error');
           return;
         }
+        const category = document.getElementById('f-t-category')?.value || existing.category || 'Pajak STNK Tahunan (Plat Merah)';
+        const plateUsed = document.getElementById('f-t-plate')?.value || existing.plateUsed || '';
+        const expiryDate = document.getElementById('f-t-exp')?.value || '';
         const record = {
           ...existing,
           id: id || '',
           carId,
           driverId: existing.driverId || state.user.id,
+          plateUsed,
+          category,
           taxDate: document.getElementById('f-t-date').value,
-          expiryDate: document.getElementById('f-t-exp').value,
+          expiryDate,
           amount: Number(document.getElementById('f-t-amt').value),
           notes: document.getElementById('f-t-notes').value.trim()
         };
         await processAttachmentForRecord(fileInput, 'Pajak', record, removeExisting);
         const res = await apiCall('saveRecord', { entity: 'Taxes', record });
+        if (res.ok && expiryDate) {
+          const car = (state.data.cars || []).find(c => c.id === carId);
+          if (car) {
+            const carPatch = { ...car };
+            let shouldUpdateCar = false;
+            if (category.includes('Tahunan (Plat Merah)')) { carPatch.taxAnnual = expiryDate; shouldUpdateCar = true; }
+            else if (category.includes('5 Tahunan')) { carPatch.tax5yr = expiryDate; shouldUpdateCar = true; }
+            else if (category.includes('Plat Hitam')) { carPatch.taxBlack = expiryDate; shouldUpdateCar = true; }
+            else if (category.includes('Asuransi') || category.includes('KIR')) { carPatch.insuranceDate = expiryDate; shouldUpdateCar = true; }
+            if (shouldUpdateCar) {
+              await apiCall('saveRecord', { entity: 'Cars', record: carPatch }, false);
+            }
+          }
+        }
         showToast(res.message, res.ok ? 'success' : 'error');
         if (res.ok) { closeModal(); await refreshAllData(); renderApp(); }
       } catch (err) {
@@ -6377,7 +6829,7 @@ self.addEventListener('fetch', (event) => {
 
     function canUserManageFuel(fuel) {
       if (!state.user || !fuel) return false;
-      if (state.user.role === 'admin') return true;
+      if (state.user.role === 'admin' || state.user.role === 'pengelola') return true;
       if (fuel.driverId === state.user.id) return true;
       if (fuel.reservationId) {
         const res = (state.data.reservations || []).find(r => r.id === fuel.reservationId);
@@ -6386,31 +6838,62 @@ self.addEventListener('fetch', (event) => {
       return false;
     }
 
-    function renderFuelTable(isAdmin) {
-      const list = isAdmin ? state.data.fuels : getDriverFuels(state.user.id);
+    function calcFuelFormTotal() {
+      const p = parseFloat(document.getElementById('f-f-price')?.value) || 0;
+      const l = parseFloat(document.getElementById('f-f-liters')?.value) || 0;
+      const costEl = document.getElementById('f-f-cost');
+      if (costEl && p > 0 && l > 0) costEl.value = Math.round(p * l);
+    }
+
+    function handleFuelCarChange() {
+      syncModalPlateSelector('f-f-car', 'f-f-plate');
+      const carId = document.getElementById('f-f-car')?.value;
+      const car = (state.data.cars || []).find(c => c.id === carId);
+      const typeEl = document.getElementById('f-f-type');
+      if (car && typeEl && car.fuelType) {
+        for (const opt of typeEl.options) {
+          if (opt.value.toLowerCase() === String(car.fuelType).toLowerCase()) {
+            typeEl.value = opt.value;
+            break;
+          }
+        }
+      }
+    }
+
+    function renderFuelTable(isManager) {
+      const baseList = isManager ? (state.data.fuels || []) : getDriverFuels(state.user.id);
+      const carFilter = (state.user?.role === 'pengelola' && state.fleetCarFilter && state.fleetCarFilter !== 'ALL') ? state.fleetCarFilter : null;
+      const list = baseList.filter(f => !carFilter || f.carId === carFilter);
       return `
         <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
           <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h3 class="text-sm font-extrabold text-blue-950">History Pengisian Bahan Bakar</h3>
+            <div>
+              <h3 class="text-sm font-extrabold text-blue-950">History Pengisian Bahan Bakar</h3>
+              <p class="text-[11px] text-slate-500">Dilengkapi kalkulator harga/liter, efisiensi KM/L otomatis, &amp; bukti struk maks. 2 MB.</p>
+            </div>
             <button onclick="openFuelForm()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-sm font-bold shadow-xs">+ Tambah Bahan Bakar</button>
           </div>
 
           <div class="divide-y divide-blue-50 md:hidden">
             ${list.length === 0 ? `<p class="p-6 text-center text-xs text-slate-400">Belum ada data bahan bakar.</p>` : list.map(f => {
-              const canManage = isAdmin || canUserManageFuel(f);
+              const canManage = isManager || canUserManageFuel(f);
               return `
                 <div class="p-4 space-y-2">
                   <div class="flex items-start justify-between gap-2">
                     <div>
                       <p class="font-bold text-blue-950 text-sm">${escapeHtml(getCarLabel(f.carId))}</p>
-                      <p class="text-xs text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km</p>
+                      <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                        ${f.plateUsed ? formatPlateUsedBadge(f.plateUsed) : ''}
+                        ${f.efficiency ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">${f.efficiency} KM/L</span>` : ''}
+                      </div>
+                      <p class="text-xs text-slate-400 mt-1">${formatDateID(f.date)} | ${formatNumber(f.odometer)} km</p>
                     </div>
                     <div class="text-right">
                       <p class="font-extrabold text-blue-700 text-xs">${formatRupiah(f.cost)}</p>
-                      <p class="text-[11px] text-slate-500">${f.liters} Liter</p>
+                      <p class="text-[11px] text-slate-500">${f.liters} Liter ${f.fuelType ? `(${escapeHtml(f.fuelType)})` : ''}</p>
                     </div>
                   </div>
-                  <p class="text-xs text-slate-600">Driver: <strong>${escapeHtml(getUserName(f.driverId))}</strong> &bull; ${escapeHtml(f.station || '-')}</p>
+                  <p class="text-xs text-slate-600">Driver: <strong>${escapeHtml(getUserName(f.driverId))}</strong> | ${escapeHtml(f.station || '-')}</p>
                   <div class="flex gap-1.5 pt-1">
                     <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Detail</button>
                     ${canManage ? `
@@ -6427,21 +6910,30 @@ self.addEventListener('fetch', (event) => {
             <table class="w-full text-left text-sm">
               <thead class="bg-blue-50/70 text-xs text-blue-900/70 uppercase">
                 <tr>
-                  <th class="px-5 py-3.5">Tanggal &amp; Mobil</th>
+                  <th class="px-5 py-3.5">Tanggal, Mobil &amp; Plat</th>
                   <th class="px-5 py-3.5">Driver</th>
-                  <th class="px-5 py-3.5">Volume &amp; Biaya</th>
+                  <th class="px-5 py-3.5">BBM, Volume &amp; Efisiensi</th>
                   <th class="px-5 py-3.5">SPBU &amp; Lampiran</th>
                   <th class="px-5 py-3.5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-blue-50">
                 ${list.length === 0 ? `<tr><td colspan="5" class="px-5 py-8 text-center text-slate-400">Belum ada data bahan bakar.</td></tr>` : list.map(f => {
-                  const canManage = isAdmin || canUserManageFuel(f);
+                  const canManage = isManager || canUserManageFuel(f);
                   return `
                     <tr class="hover:bg-blue-50/40">
-                      <td class="px-5 py-3.5"><p class="font-bold text-blue-950">${escapeHtml(getCarLabel(f.carId))}</p><p class="text-xs text-slate-400">${formatDateID(f.date)} &bull; ${formatNumber(f.odometer)} km</p></td>
+                      <td class="px-5 py-3.5">
+                        <p class="font-bold text-blue-950">${escapeHtml(getCarLabel(f.carId))}</p>
+                        <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                          ${f.plateUsed ? formatPlateUsedBadge(f.plateUsed) : ''}
+                          <span class="text-xs text-slate-400">${formatDateID(f.date)} | ${formatNumber(f.odometer)} km</span>
+                        </div>
+                      </td>
                       <td class="px-5 py-3.5 text-slate-600">${escapeHtml(getUserName(f.driverId))}</td>
-                      <td class="px-5 py-3.5"><p class="font-bold text-blue-700">${formatRupiah(f.cost)}</p><p class="text-xs text-slate-500">${f.liters} Liter</p></td>
+                      <td class="px-5 py-3.5">
+                        <p class="font-bold text-blue-700">${formatRupiah(f.cost)}</p>
+                        <p class="text-xs text-slate-500">${f.liters} L ${f.fuelType ? `(${escapeHtml(f.fuelType)})` : ''} ${f.efficiency ? `<span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">${f.efficiency} KM/L</span>` : ''}</p>
+                      </td>
                       <td class="px-5 py-3.5 text-xs text-slate-600">${escapeHtml(f.station || '-')}<br/><span class="text-blue-600">${f.attachmentName ? (f.attachmentStorage === 'gdrive' ? '☁️ Drive: ' : '📎 ') + escapeHtml(f.attachmentName) : ''}</span></td>
                       <td class="px-5 py-3.5 text-right space-x-1 whitespace-nowrap">
                         <button onclick="viewAttachmentRecord('Fuels','${f.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Detail</button>
@@ -6461,44 +6953,64 @@ self.addEventListener('fetch', (event) => {
     }
 
     function openFuelForm(id = null, presetResId = null, presetCarId = null) {
+      const defaultCarId = presetCarId || (state.fleetCarFilter && state.fleetCarFilter !== 'ALL' ? state.fleetCarFilter : state.data.cars[0]?.id || '');
       const f = (id ? state.data.fuels.find(x => x.id === id) : null) || {
-        carId: presetCarId || state.data.cars[0]?.id || '',
+        carId: defaultCarId,
         reservationId: presetResId || '',
+        plateUsed: '',
+        fuelType: 'Pertamax',
+        pricePerLiter: 12950,
         date: getDateOffset(0),
         liters: '',
         cost: '',
         odometer: '',
         station: ''
       };
+      const selectedCar = (state.data.cars || []).find(c => c.id === f.carId) || state.data.cars[0];
+      const plateOpts = getCarPlateOptions(selectedCar);
       const linkedRes = (presetResId || f.reservationId)
         ? (state.data.reservations || []).find(r => r.id === (presetResId || f.reservationId))
         : null;
       const defaultDriverId = f.driverId || linkedRes?.driverId || state.user.id;
-      const isAdmin = state.user && state.user.role === 'admin';
+      const isManager = state.user && (state.user.role === 'admin' || state.user.role === 'pengelola');
       const isLockedCar = Boolean(presetCarId);
       const driverOptions = (state.data.users || []).filter(u => u.role === 'driver' || u.id === defaultDriverId);
+      const fuelTypes = ['Pertalite', 'Pertamax', 'Pertamax Green 95', 'Pertamax Turbo', 'Bio Solar', 'Dexlite', 'Pertamina Dex', 'Shell Super', 'Shell V-Power'];
 
       openModal(id ? 'Edit History Bahan Bakar' : 'Tambah History Bahan Bakar', `
         <form onsubmit="saveFuelForm(event, '${id || ''}', '${f.reservationId || ''}', '${f.carId || ''}')" class="space-y-4">
           ${presetResId ? `<div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 font-semibold">Tercatat untuk Penugasan: <span class="font-mono">${escapeHtml(presetResId)}</span> (${escapeHtml(getCarLabel(presetCarId))})</div>` : ''}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div class="sm:col-span-2">
+            <div>
               <label class="block text-xs font-bold text-blue-950 mb-1">Kendaraan</label>
-              <select id="f-f-car" required ${isLockedCar ? 'disabled' : ''} class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600 ${isLockedCar ? 'bg-blue-50 text-blue-950' : ''}">
+              <select id="f-f-car" required ${isLockedCar ? 'disabled' : ''} onchange="handleFuelCarChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600 ${isLockedCar ? 'bg-blue-50 text-blue-950' : ''}">
                 ${state.data.cars.length === 0 ? `<option value="">-- Belum ada data kendaraan --</option>` : state.data.cars.map(c => `<option value="${c.id}" ${f.carId === c.id ? 'selected' : ''}>${escapeHtml(c.plate)} - ${escapeHtml(c.brand)} ${escapeHtml(c.model)}</option>`).join('')}
               </select>
             </div>
-            ${isAdmin ? `
+            <div>
+              <label class="block text-xs font-bold text-blue-950 mb-1">Plat Tertera di Nota</label>
+              <select id="f-f-plate" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+                ${plateOpts.map(o => `<option value="${escapeHtml(o.value)}" ${(f.plateUsed ? f.plateUsed === o.value : (selectedCar?.activePlate === 'BLACK' && o.isBlack)) ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
+              </select>
+            </div>
+            ${isManager ? `
               <div class="sm:col-span-2">
                 <label class="block text-xs font-bold text-blue-950 mb-1">Driver / Penginput BBM</label>
                 <select id="f-f-driver" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
-                  ${driverOptions.map(u => `<option value="${u.id}" ${defaultDriverId === u.id ? 'selected' : ''}>${escapeHtml(u.name)} (${u.role})</option>`).join('')}
+                  ${driverOptions.map(u => `<option value="${u.id}" ${defaultDriverId === u.id ? 'selected' : ''}>${escapeHtml(u.name)} (${getRoleLabel(u.role)})</option>`).join('')}
                 </select>
               </div>
             ` : ''}
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Tanggal Isi</label><input id="f-f-date" type="date" required value="${f.date}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Jumlah Liter</label><input id="f-f-liters" type="number" step="0.1" required value="${f.liters}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Total Biaya (Rp)</label><input id="f-f-cost" type="number" required value="${f.cost}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div>
+              <label class="block text-xs font-bold text-blue-950 mb-1">Jenis BBM</label>
+              <select id="f-f-type" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+                ${fuelTypes.map(ft => `<option value="${escapeHtml(ft)}" ${(f.fuelType || selectedCar?.fuelType || 'Pertamax') === ft ? 'selected' : ''}>${escapeHtml(ft)}</option>`).join('')}
+              </select>
+            </div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Harga / Liter (Rp)</label><input id="f-f-price" type="number" min="0" value="${f.pricePerLiter || ''}" oninput="calcFuelFormTotal()" placeholder="12950" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Jumlah Liter</label><input id="f-f-liters" type="number" step="0.01" required value="${f.liters}" oninput="calcFuelFormTotal()" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Total Biaya (Rp)</label><input id="f-f-cost" type="number" required value="${f.cost}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50/40 font-bold text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Odometer (km)</label><input id="f-f-odo" type="number" required value="${f.odometer}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Lokasi SPBU</label><input id="f-f-station" required value="${escapeHtml(f.station)}" placeholder="SPBU Pertamina..." class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div class="sm:col-span-2">${renderAttachmentFieldHtml('f-f', f, 'Lampiran Struk BBM')}</div>
@@ -6525,20 +7037,41 @@ self.addEventListener('fetch', (event) => {
         const resId = reservationId || existing.reservationId || '';
         const linkedRes = resId ? (state.data.reservations || []).find(r => r.id === resId) : null;
         const selectedDriverId = document.getElementById('f-f-driver')?.value;
+        const liters = Number(document.getElementById('f-f-liters').value);
+        const odometer = Number(document.getElementById('f-f-odo').value);
+        const prevLogs = (state.data.fuels || [])
+          .filter(x => x.carId === carId && x.id !== id && Number(x.odometer) > 0 && Number(x.odometer) < odometer)
+          .sort((a, b) => Number(b.odometer) - Number(a.odometer));
+        let efficiency = existing.efficiency || '';
+        if (prevLogs.length > 0 && liters > 0) {
+          const dist = odometer - Number(prevLogs[0].odometer);
+          if (dist > 0) efficiency = Number((dist / liters).toFixed(2));
+        }
+
         const record = {
           ...existing,
           id: id || '',
           carId,
           driverId: selectedDriverId || existing.driverId || linkedRes?.driverId || state.user.id,
           reservationId: resId,
+          plateUsed: document.getElementById('f-f-plate')?.value || existing.plateUsed || '',
+          fuelType: document.getElementById('f-f-type')?.value || existing.fuelType || 'Pertamax',
+          pricePerLiter: Number(document.getElementById('f-f-price')?.value || existing.pricePerLiter || 0),
+          efficiency,
           date: document.getElementById('f-f-date').value,
-          liters: Number(document.getElementById('f-f-liters').value),
+          liters,
           cost: Number(document.getElementById('f-f-cost').value),
-          odometer: Number(document.getElementById('f-f-odo').value),
+          odometer,
           station: document.getElementById('f-f-station').value.trim()
         };
         await processAttachmentForRecord(fileInput, 'BBM', record, removeExisting);
         const res = await apiCall('saveRecord', { entity: 'Fuels', record });
+        if (res.ok) {
+          const car = (state.data.cars || []).find(c => c.id === carId);
+          if (car && odometer > Number(car.odometer || 0)) {
+            await apiCall('saveRecord', { entity: 'Cars', record: { ...car, odometer } }, false);
+          }
+        }
         showToast(res.message, res.ok ? 'success' : 'error');
         if (res.ok) { closeModal(); await refreshAllData(); renderApp(); }
       } catch (err) {
@@ -6547,12 +7080,17 @@ self.addEventListener('fetch', (event) => {
       }
     }
 
-    function renderServiceTable(isAdmin) {
-      const list = isAdmin ? state.data.services : state.data.services.filter(s => s.driverId === state.user.id);
+    function renderServiceTable(isManager) {
+      const baseList = isManager ? (state.data.services || []) : (state.data.services || []).filter(s => s.driverId === state.user.id);
+      const carFilter = (state.user?.role === 'pengelola' && state.fleetCarFilter && state.fleetCarFilter !== 'ALL') ? state.fleetCarFilter : null;
+      const list = baseList.filter(s => !carFilter || s.carId === carFilter);
       return `
         <div class="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
           <div class="p-4 sm:p-5 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h3 class="text-sm font-extrabold text-blue-950">History Service &amp; Perawatan</h3>
+            <div>
+              <h3 class="text-sm font-extrabold text-blue-950">History Service &amp; Perawatan</h3>
+              <p class="text-[11px] text-slate-500">Menyimpan servis otomatis memperbarui target servis berikutnya (KM &amp; tanggal) kendaraan.</p>
+            </div>
             <button onclick="openServiceForm()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-sm font-bold shadow-xs">+ Tambah Service</button>
           </div>
 
@@ -6562,15 +7100,20 @@ self.addEventListener('fetch', (event) => {
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <p class="font-bold text-blue-950 text-sm">${escapeHtml(getCarLabel(s.carId))}</p>
-                    <p class="text-xs text-slate-400">${formatDateID(s.date)} &bull; ${formatNumber(s.odometer)} km</p>
+                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                      ${s.plateUsed ? formatPlateUsedBadge(s.plateUsed) : ''}
+                      ${s.category ? `<span class="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">${escapeHtml(s.category)}</span>` : ''}
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">${formatDateID(s.date)} | ${formatNumber(s.odometer)} km</p>
                   </div>
                   <span class="font-extrabold text-sky-700 text-xs">${formatRupiah(s.cost)}</span>
                 </div>
                 <p class="text-xs font-semibold text-slate-700">${escapeHtml(s.workshop)}</p>
                 <p class="text-xs text-slate-500 line-clamp-2">${escapeHtml(s.description)}</p>
+                ${(s.nextKm || s.nextDate) ? `<p class="text-[11px] text-emerald-700 font-semibold">Target Berikutnya: ${s.nextKm ? formatNumber(s.nextKm) + ' km' : ''} ${s.nextDate ? '| ' + formatDateID(s.nextDate) : ''}</p>` : ''}
                 <div class="flex gap-1.5 pt-1">
                   <button onclick="viewAttachmentRecord('Services','${s.id}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Detail</button>
-                  ${isAdmin ? `
+                  ${isManager ? `
                     <button onclick="openServiceForm('${s.id}')" class="flex-1 py-1.5 rounded-lg bg-blue-50 text-xs font-semibold text-blue-700">Edit</button>
                     <button onclick="deleteEntity('Services','${s.id}','history service')" class="py-1.5 px-3 rounded-lg bg-red-50 text-xs font-semibold text-red-600">Hapus</button>
                   ` : ''}
@@ -6583,9 +7126,9 @@ self.addEventListener('fetch', (event) => {
             <table class="w-full text-left text-sm">
               <thead class="bg-blue-50/70 text-xs text-blue-900/70 uppercase">
                 <tr>
-                  <th class="px-5 py-3.5">Tanggal &amp; Mobil</th>
-                  <th class="px-5 py-3.5">Bengkel &amp; Keterangan</th>
-                  <th class="px-5 py-3.5">Biaya</th>
+                  <th class="px-5 py-3.5">Tanggal, Mobil &amp; Plat</th>
+                  <th class="px-5 py-3.5">Kategori, Bengkel &amp; Keterangan</th>
+                  <th class="px-5 py-3.5">Biaya &amp; Jadwal Berikutnya</th>
                   <th class="px-5 py-3.5">Lampiran</th>
                   <th class="px-5 py-3.5 text-right">Aksi</th>
                 </tr>
@@ -6593,13 +7136,28 @@ self.addEventListener('fetch', (event) => {
               <tbody class="divide-y divide-blue-50">
                 ${list.length === 0 ? `<tr><td colspan="5" class="px-5 py-8 text-center text-slate-400">Belum ada data service.</td></tr>` : list.map(s => `
                   <tr class="hover:bg-blue-50/40">
-                    <td class="px-5 py-3.5"><p class="font-bold text-blue-950">${escapeHtml(getCarLabel(s.carId))}</p><p class="text-xs text-slate-400">${formatDateID(s.date)} &bull; ${formatNumber(s.odometer)} km</p></td>
-                    <td class="px-5 py-3.5"><p class="font-semibold text-slate-700">${escapeHtml(s.workshop)}</p><p class="text-xs text-slate-500 line-clamp-1">${escapeHtml(s.description)}</p></td>
-                    <td class="px-5 py-3.5 font-bold text-sky-700">${formatRupiah(s.cost)}</td>
+                    <td class="px-5 py-3.5">
+                      <p class="font-bold text-blue-950">${escapeHtml(getCarLabel(s.carId))}</p>
+                      <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                        ${s.plateUsed ? formatPlateUsedBadge(s.plateUsed) : ''}
+                        <span class="text-xs text-slate-400">${formatDateID(s.date)} | ${formatNumber(s.odometer)} km</span>
+                      </div>
+                    </td>
+                    <td class="px-5 py-3.5">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        ${s.category ? `<span class="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">${escapeHtml(s.category)}</span>` : ''}
+                        <span class="font-semibold text-slate-700">${escapeHtml(s.workshop)}</span>
+                      </div>
+                      <p class="text-xs text-slate-500 line-clamp-1 mt-0.5">${escapeHtml(s.description)}</p>
+                    </td>
+                    <td class="px-5 py-3.5">
+                      <p class="font-bold text-sky-700">${formatRupiah(s.cost)}</p>
+                      ${(s.nextKm || s.nextDate) ? `<p class="text-[11px] text-emerald-700 font-semibold">${s.nextKm ? formatNumber(s.nextKm) + ' km' : ''} ${s.nextDate ? '| ' + formatDateID(s.nextDate) : ''}</p>` : ''}
+                    </td>
                     <td class="px-5 py-3.5 text-xs text-blue-600">${s.attachmentName ? (s.attachmentStorage === 'gdrive' ? '☁️ Drive: ' : '📎 ') + escapeHtml(s.attachmentName) : '-'}</td>
                     <td class="px-5 py-3.5 text-right space-x-1 whitespace-nowrap">
                       <button onclick="viewAttachmentRecord('Services','${s.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Detail</button>
-                      ${isAdmin ? `
+                      ${isManager ? `
                         <button onclick="openServiceForm('${s.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700">Edit</button>
                         <button onclick="deleteEntity('Services','${s.id}','history service')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600">Hapus</button>
                       ` : ''}
@@ -6613,22 +7171,53 @@ self.addEventListener('fetch', (event) => {
       `;
     }
 
-    function openServiceForm(id = null) {
-      const s = (id ? state.data.services.find(x => x.id === id) : null) || { carId: state.data.cars[0]?.id || '', date: getDateOffset(0), workshop: '', description: '', cost: '', odometer: '' };
+    function openServiceForm(id = null, presetOpts = null) {
+      const defaultCarId = presetOpts?.carId || (state.fleetCarFilter && state.fleetCarFilter !== 'ALL' ? state.fleetCarFilter : state.data.cars[0]?.id || '');
+      const selectedCarDefault = (state.data.cars || []).find(c => c.id === defaultCarId) || state.data.cars[0];
+      const s = (id ? state.data.services.find(x => x.id === id) : null) || {
+        carId: defaultCarId,
+        plateUsed: '',
+        category: 'Servis Berkala',
+        date: getDateOffset(0),
+        workshop: '',
+        description: '',
+        cost: '',
+        odometer: presetOpts?.odometer ?? (selectedCarDefault ? selectedCarDefault.odometer : ''),
+        nextKm: presetOpts?.nextKm || '',
+        nextDate: presetOpts?.nextDate || ''
+      };
+      const selectedCar = (state.data.cars || []).find(c => c.id === s.carId) || state.data.cars[0];
+      const plateOpts = getCarPlateOptions(selectedCar);
+      const srvCats = ['Servis Berkala', 'Ganti Oli', 'Ban & Velg', 'Rem & Kaki-kaki', 'Aki & Kelistrikan', 'AC Kendaraan', 'Bodi & Cat'];
+
       openModal(id ? 'Edit History Service' : 'Tambah History Service', `
         <form onsubmit="saveServiceForm(event, '${id || ''}')" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div class="sm:col-span-2">
+            <div>
               <label class="block text-xs font-bold text-blue-950 mb-1">Kendaraan</label>
-              <select id="f-s-car" required class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+              <select id="f-s-car" required onchange="syncModalPlateSelector('f-s-car','f-s-plate')" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
                 ${state.data.cars.map(c => `<option value="${c.id}" ${s.carId === c.id ? 'selected' : ''}>${escapeHtml(c.plate)} - ${escapeHtml(c.brand)} ${escapeHtml(c.model)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-blue-950 mb-1">Plat Tertera di Nota</label>
+              <select id="f-s-plate" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+                ${plateOpts.map(o => `<option value="${escapeHtml(o.value)}" ${(s.plateUsed ? s.plateUsed === o.value : (selectedCar?.activePlate === 'BLACK' && o.isBlack)) ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-blue-950 mb-1">Kategori Servis</label>
+              <select id="f-s-category" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+                ${srvCats.map(cat => `<option value="${escapeHtml(cat)}" ${(s.category || srvCats[0]) === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`).join('')}
               </select>
             </div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Tanggal Service</label><input id="f-s-date" type="date" required value="${s.date}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Nama Bengkel</label><input id="f-s-work" required value="${escapeHtml(s.workshop)}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
             <div><label class="block text-xs font-bold text-blue-950 mb-1">Biaya Service (Rp)</label><input id="f-s-cost" type="number" required value="${s.cost}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div><label class="block text-xs font-bold text-blue-950 mb-1">Odometer (km)</label><input id="f-s-odo" type="number" required value="${s.odometer}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
-            <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Detail Pekerjaan Service</label><textarea id="f-s-desc" required rows="2" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">${escapeHtml(s.description)}</textarea></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Odometer Saat Servis (km)</label><input id="f-s-odo" type="number" required value="${s.odometer}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div><label class="block text-xs font-bold text-emerald-900 mb-1">Target Servis Berikutnya (km)</label><input id="f-s-next-km" type="number" min="0" value="${escapeHtml(s.nextKm || '')}" placeholder="Opsional, misal 35000" class="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 text-sm outline-none focus:border-emerald-600" /></div>
+            <div class="sm:col-span-2"><label class="block text-xs font-bold text-emerald-900 mb-1">Target Tanggal Servis Berikutnya</label><input id="f-s-next-date" type="date" value="${escapeHtml(s.nextDate || '')}" class="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 text-sm outline-none focus:border-emerald-600" /></div>
+            <div class="sm:col-span-2"><label class="block text-xs font-bold text-blue-950 mb-1">Rincian Sparepart / Pekerjaan Service</label><textarea id="f-s-desc" required rows="2" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">${escapeHtml(s.description)}</textarea></div>
             <div class="sm:col-span-2">${renderAttachmentFieldHtml('f-s', s, 'Lampiran Nota / Invoice')}</div>
           </div>
           <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
@@ -6650,19 +7239,40 @@ self.addEventListener('fetch', (event) => {
           showToast('Pilih kendaraan terlebih dahulu.', 'error');
           return;
         }
+        const odometer = Number(document.getElementById('f-s-odo').value);
+        const nextKmRaw = document.getElementById('f-s-next-km')?.value;
+        const nextKm = nextKmRaw ? Number(nextKmRaw) : '';
+        const nextDate = document.getElementById('f-s-next-date')?.value || '';
         const record = {
           ...existing,
           id: id || '',
           carId,
           driverId: existing.driverId || state.user.id,
+          plateUsed: document.getElementById('f-s-plate')?.value || existing.plateUsed || '',
+          category: document.getElementById('f-s-category')?.value || existing.category || 'Servis Berkala',
           date: document.getElementById('f-s-date').value,
           workshop: document.getElementById('f-s-work').value.trim(),
           description: document.getElementById('f-s-desc').value.trim(),
           cost: Number(document.getElementById('f-s-cost').value),
-          odometer: Number(document.getElementById('f-s-odo').value)
+          odometer,
+          nextKm,
+          nextDate
         };
         await processAttachmentForRecord(fileInput, 'Service', record, removeExisting);
         const res = await apiCall('saveRecord', { entity: 'Services', record });
+        if (res.ok) {
+          const car = (state.data.cars || []).find(c => c.id === carId);
+          if (car) {
+            const carPatch = { ...car };
+            let updatedCar = false;
+            if (odometer > Number(car.odometer || 0)) { carPatch.odometer = odometer; updatedCar = true; }
+            if (nextKm) { carPatch.nextServiceKm = nextKm; updatedCar = true; }
+            if (nextDate) { carPatch.nextServiceDate = nextDate; updatedCar = true; }
+            if (updatedCar) {
+              await apiCall('saveRecord', { entity: 'Cars', record: carPatch }, false);
+            }
+          }
+        }
         showToast(res.message, res.ok ? 'success' : 'error');
         if (res.ok) { closeModal(); await refreshAllData(); renderApp(); }
       } catch (err) {
@@ -8292,6 +8902,404 @@ self.addEventListener('fetch', (event) => {
           ${renderPimpinanAssignmentList(filtered)}
         </div>
       `;
+    }
+
+    /****************************************************************************
+     * 9C. PENGELOLA SERVIS, PAJAK & BBM + PUSAT PENGINGAT (OTODIARY MODULE)
+     ****************************************************************************/
+    function setFleetCarFilter(carId) {
+      state.fleetCarFilter = carId || 'ALL';
+      renderApp();
+    }
+
+    function setFleetReminderFilter(statusFilter) {
+      state.reminderFilter = statusFilter || 'ALL';
+      renderApp();
+    }
+
+    function renderFleetCarSelectorBar() {
+      const cars = state.data.cars || [];
+      const cur = state.fleetCarFilter || 'ALL';
+      return `
+        <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-3.5 sm:p-4 mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="text-xs font-extrabold text-blue-950">Filter Armada:</span>
+            <select onchange="setFleetCarFilter(this.value)" class="px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50/40 text-xs font-bold text-blue-950 outline-none focus:border-blue-600">
+              <option value="ALL" ${cur === 'ALL' ? 'selected' : ''}>Semua Kendaraan (${cars.length})</option>
+              ${cars.map(c => `<option value="${c.id}" ${cur === c.id ? 'selected' : ''}>${escapeHtml(c.brand)} ${escapeHtml(c.model)} [${escapeHtml(c.plate)}${c.hasDualPlate && c.plateBlack ? ' / ' + escapeHtml(c.plateBlack) : ''}]</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="openFuelForm()" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">+ BBM</button>
+            <button onclick="openServiceForm()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">+ Servis</button>
+            <button onclick="openTaxForm()" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition">+ Pajak</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderFleetOpsDashboard() {
+      const cars = state.data.cars || [];
+      const carFilter = state.fleetCarFilter || 'ALL';
+      const byCar = (arr) => carFilter === 'ALL' ? (arr || []) : (arr || []).filter(x => x.carId === carFilter);
+
+      const fuels = byCar(state.data.fuels);
+      const services = byCar(state.data.services);
+      const taxes = byCar(state.data.taxes);
+
+      const ym = getDateOffset(0).slice(0, 7);
+      const sumAll = (arr, k) => arr.reduce((a, b) => a + (Number(b[k]) || 0), 0);
+      const sumMo = (arr, k) => arr.filter(x => x.date ? x.date.startsWith(ym) : (x.taxDate && x.taxDate.startsWith(ym))).reduce((a, b) => a + (Number(b[k]) || 0), 0);
+
+      const moFuel = fuels.filter(x => x.date && x.date.startsWith(ym)).reduce((a, b) => a + Number(b.cost || 0), 0);
+      const moSrv = services.filter(x => x.date && x.date.startsWith(ym)).reduce((a, b) => a + Number(b.cost || 0), 0);
+      const moTax = taxes.filter(x => x.taxDate && x.taxDate.startsWith(ym)).reduce((a, b) => a + Number(b.amount || 0), 0);
+      const moTotal = moFuel + moSrv + moTax;
+      const allTotal = sumAll(fuels, 'cost') + sumAll(services, 'cost') + sumAll(taxes, 'amount');
+
+      const effs = fuels.filter(f => Number(f.efficiency) > 0).map(f => Number(f.efficiency));
+      const avgEff = effs.length ? (effs.reduce((a, b) => a + b, 0) / effs.length) : 0;
+      const totalLiters = sumAll(fuels, 'liters');
+
+      const targetCarObj = carFilter !== 'ALL' ? cars.find(c => c.id === carFilter) : null;
+      const totalOdo = targetCarObj ? Number(targetCarObj.odometer || 0) : cars.reduce((a, c) => a + Number(c.odometer || 0), 0);
+
+      const allReminders = computeFleetReminders(carFilter);
+      const urgentList = allReminders.filter(r => r.status === 'OVERDUE' || r.status === 'SOON');
+      const remindersTargetPage = state.user?.role === 'admin' ? 'admin_reminders' : 'fleet_reminders';
+      const garageTargetPage = state.user?.role === 'admin' ? 'admin_cars' : 'fleet_garage';
+
+      return `
+        <div class="space-y-5">
+          <!-- Header Hero + Filter Armada -->
+          <div class="relative overflow-hidden rounded-3xl bg-gradient-to-r from-slate-900 via-blue-950 to-emerald-950 text-white p-5 sm:p-6 shadow-md">
+            <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/30 text-emerald-200 text-[10px] font-bold uppercase tracking-wider">Pengelolaan Servis, Pajak &amp; BBM</span>
+                  <span class="text-[11px] text-slate-300">${formatDateLongID(getDateOffset(0))}</span>
+                </div>
+                <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">Dashboard Operasional &amp; Logbook Armada</h2>
+                <p class="text-xs text-slate-200/85">Pantau pengeluaran BBM, servis berkala, jatuh tempo pajak STNK Plat Merah/Hitam, dan efisiensi KM/Liter.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <select onchange="setFleetCarFilter(this.value)" class="px-3.5 py-2.5 rounded-xl bg-white/15 border border-white/20 text-white text-xs font-bold outline-none">
+                  <option class="text-slate-900" value="ALL" ${carFilter === 'ALL' ? 'selected' : ''}>Semua Kendaraan (${cars.length})</option>
+                  ${cars.map(c => `<option class="text-slate-900" value="${c.id}" ${carFilter === c.id ? 'selected' : ''}>${escapeHtml(c.brand)} ${escapeHtml(c.model)} [${escapeHtml(c.plate)}]</option>`).join('')}
+                </select>
+                <button onclick="openFuelForm()" class="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold transition">+ BBM</button>
+                <button onclick="openServiceForm()" class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold transition">+ Servis</button>
+                <button onclick="openTaxForm()" class="px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition">+ Pajak</button>
+              </div>
+            </div>
+          </div>
+
+          ${urgentList.length > 0 ? `
+            <div class="space-y-2">
+              ${urgentList.slice(0, 3).map(r => {
+                const isOver = r.status === 'OVERDUE';
+                return `
+                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-2xl border ${isOver ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-amber-50 border-amber-200 text-amber-900'} shadow-xs">
+                    <div class="text-xs sm:text-sm space-y-0.5">
+                      <div class="flex flex-wrap items-center gap-1.5 font-bold">
+                        <span>${isOver ? '⚠️ TERLAMBAT:' : '🔔 SEGERA:'} ${escapeHtml(r.title)}</span>
+                        <span class="font-normal text-slate-600">&mdash; ${escapeHtml(r.car.brand)} ${escapeHtml(r.car.model)}</span>
+                        ${r.plateBadge}
+                      </div>
+                      <p class="text-xs opacity-90">${escapeHtml(r.statusLabel)} ${r.dueDate ? `(Jatuh tempo: ${formatDateID(r.dueDate)})` : ''}</p>
+                    </div>
+                    <button onclick="navigate('${remindersTargetPage}')" class="shrink-0 text-xs font-bold px-3.5 py-1.5 rounded-xl ${isOver ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-amber-600 text-white hover:bg-amber-700'} transition self-start sm:self-center">
+                      Tindak Lanjuti &rarr;
+                    </button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
+
+          <!-- 4 KPI Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pengeluaran Bulan Ini</p>
+              <h3 class="text-2xl font-extrabold text-blue-950 mt-1.5">${formatRupiah(moTotal)}</h3>
+              <p class="text-xs text-slate-500 mt-1">Total Keseluruhan: ${formatRupiah(allTotal)}</p>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Efisiensi BBM Rata-rata</p>
+              <h3 class="text-2xl font-extrabold text-emerald-600 mt-1.5">${avgEff.toFixed(1)} KM/L</h3>
+              <p class="text-xs text-slate-500 mt-1">Total ${totalLiters.toFixed(1)} Liter terisi</p>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Odometer Armada</p>
+              <h3 class="text-2xl font-extrabold text-blue-950 mt-1.5">${formatNumber(totalOdo)} KM</h3>
+              <p class="text-xs text-slate-500 mt-1">${targetCarObj ? escapeHtml(`${targetCarObj.brand} ${targetCarObj.model}`) : `Akumulasi ${cars.length} kendaraan`}</p>
+            </div>
+            <button type="button" onclick="navigate('${remindersTargetPage}')" class="text-left bg-white rounded-2xl p-5 border border-blue-100 hover:border-rose-300 shadow-xs transition">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pengingat Jatuh Tempo</p>
+              <h3 class="text-2xl font-extrabold ${urgentList.length > 0 ? 'text-rose-600' : 'text-emerald-600'} mt-1.5">${urgentList.length} Urgent</h3>
+              <p class="text-xs text-slate-500 mt-1">Klik untuk kelola jadwal &rarr;</p>
+            </button>
+          </div>
+
+          <!-- Charts -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs flex flex-col">
+              <div class="mb-3">
+                <h3 class="text-sm font-extrabold text-blue-950">Proporsi Pengeluaran</h3>
+                <p class="text-xs text-slate-500">BBM, Servis &amp; Pajak Kendaraan</p>
+              </div>
+              <div class="relative flex-1 min-h-[210px]"><canvas id="fleetCategoryChart"></canvas></div>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs lg:col-span-2 flex flex-col">
+              <div class="mb-3">
+                <h3 class="text-sm font-extrabold text-blue-950">Tren Biaya 6 Bulan Terakhir</h3>
+                <p class="text-xs text-slate-500">Akumulasi biaya BBM, Servis &amp; Pajak per bulan (Rp)</p>
+              </div>
+              <div class="relative flex-1 min-h-[210px]"><canvas id="fleetMonthlyChart"></canvas></div>
+            </div>
+          </div>
+
+          <!-- Status Armada & Dual-Plate Strip -->
+          <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="text-sm font-extrabold text-blue-950">Status Armada &amp; Plat Terpasang Saat Ini</h3>
+                <p class="text-xs text-slate-500">Klik tombol tukar plat untuk mengganti status plat aktif (Merah / Hitam) pada kendaraan plat ganda.</p>
+              </div>
+              <button onclick="navigate('${garageTargetPage}')" class="text-xs font-bold text-blue-600 hover:underline">Kelola Garasi &rarr;</button>
+            </div>
+            ${cars.length === 0 ? `<p class="text-xs text-slate-400 py-4 text-center">Belum ada kendaraan terdaftar.</p>` : `
+              <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                ${cars.map(c => `
+                  <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-2.5">
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 class="font-bold text-blue-950 text-sm">${escapeHtml(c.brand)} ${escapeHtml(c.model)}</h4>
+                        <p class="text-[11px] text-slate-500 font-mono mt-0.5">${formatNumber(c.odometer)} KM | Tahun ${c.year}</p>
+                      </div>
+                      ${c.hasDualPlate && c.plateBlack
+                        ? `<button onclick="toggleCarActivePlate('${c.id}')" class="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 shadow-2xs transition">Ganti Plat</button>`
+                        : `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">Plat Tunggal</span>`
+                      }
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      ${renderCarPlatesBadges(c, true)}
+                      <span class="text-[10px] text-slate-500 ml-auto">Aktif: <strong>${c.activePlate === 'BLACK' && c.hasDualPlate ? 'Hitam' : 'Merah'}</strong></span>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function initFleetOpsCharts() {
+      if (typeof Chart === 'undefined') return;
+      const carFilter = state.fleetCarFilter || 'ALL';
+      const byCar = (arr) => carFilter === 'ALL' ? (arr || []) : (arr || []).filter(x => x.carId === carFilter);
+      const fuels = byCar(state.data.fuels);
+      const services = byCar(state.data.services);
+      const taxes = byCar(state.data.taxes);
+
+      const totFuel = fuels.reduce((s, x) => s + Number(x.cost || 0), 0);
+      const totSrv = services.reduce((s, x) => s + Number(x.cost || 0), 0);
+      const totTax = taxes.reduce((s, x) => s + Number(x.amount || 0), 0);
+
+      const ctxCat = document.getElementById('fleetCategoryChart');
+      if (ctxCat) {
+        if (state.charts.fleetCategory) state.charts.fleetCategory.destroy();
+        state.charts.fleetCategory = new Chart(ctxCat, {
+          type: 'doughnut',
+          data: {
+            labels: ['BBM', 'Servis', 'Pajak & Lain'],
+            datasets: [{
+              data: [totFuel, totSrv, totTax],
+              backgroundColor: ['#2563eb', '#10b981', '#f59e0b'],
+              borderWidth: 2,
+              borderColor: '#ffffff'
+            }]
+          },
+          options: { responsive: true, maintainAspectRatio: false, cutout: '66%', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } } }
+        });
+      }
+
+      const months = [], labels = [], now = new Date();
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+        labels.push(d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' }));
+      }
+      const seriesCost = (arr, dateField, costField) => months.map(m => arr.filter(x => x[dateField] && String(x[dateField]).startsWith(m)).reduce((a, b) => a + Number(b[costField] || 0), 0));
+
+      const ctxMon = document.getElementById('fleetMonthlyChart');
+      if (ctxMon) {
+        if (state.charts.fleetMonthly) state.charts.fleetMonthly.destroy();
+        state.charts.fleetMonthly = new Chart(ctxMon, {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [
+              { label: 'BBM', data: seriesCost(fuels, 'date', 'cost'), backgroundColor: '#2563eb', borderRadius: 4 },
+              { label: 'Servis', data: seriesCost(services, 'date', 'cost'), backgroundColor: '#10b981', borderRadius: 4 },
+              { label: 'Pajak & Lain', data: seriesCost(taxes, 'taxDate', 'amount'), backgroundColor: '#f59e0b', borderRadius: 4 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true } },
+            plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 10 } } }
+          }
+        });
+      }
+    }
+
+    function renderFleetRemindersPage() {
+      const carFilter = state.fleetCarFilter || 'ALL';
+      const rFilter = state.reminderFilter || 'ALL';
+      const all = computeFleetReminders(carFilter);
+      const filtered = rFilter === 'ALL' ? all : all.filter(r => r.status === rFilter);
+      const pillCls = (key, base) => rFilter === key ? 'bg-blue-950 text-white shadow-xs' : base;
+
+      return `
+        <div class="space-y-5">
+          ${renderFleetCarSelectorBar()}
+          <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs space-y-4">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h3 class="text-base font-extrabold text-blue-950">Pusat Pengingat Pajak STNK, Plat Ganda &amp; Servis Berkala</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Otomatis memantau STNK Plat Merah, Pajak 5 Tahunan, STNK Plat Hitam, target Servis (KM &amp; tanggal), serta Pengingat Kustom.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="openCustomReminderModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs">+ Pengingat Kustom</button>
+                <button onclick="exportAllFleetRemindersICS()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold shadow-xs">📅 Export Semua (.ics)</button>
+                <button onclick="requestFleetBrowserNotification()" class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold">🔔 Tes Notifikasi</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pt-3 border-t border-blue-50">
+              <button onclick="setFleetReminderFilter('ALL')" class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${pillCls('ALL', 'bg-slate-100 text-slate-700 hover:bg-slate-200')}">Semua (${all.length})</button>
+              <button onclick="setFleetReminderFilter('OVERDUE')" class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${pillCls('OVERDUE', 'bg-rose-50 text-rose-700 hover:bg-rose-100')}">Terlambat (${all.filter(x => x.status === 'OVERDUE').length})</button>
+              <button onclick="setFleetReminderFilter('SOON')" class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${pillCls('SOON', 'bg-amber-50 text-amber-800 hover:bg-amber-100')}">Segera (${all.filter(x => x.status === 'SOON').length})</button>
+              <button onclick="setFleetReminderFilter('SAFE')" class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${pillCls('SAFE', 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100')}">Aman (${all.filter(x => x.status === 'SAFE').length})</button>
+            </div>
+          </div>
+
+          ${filtered.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-blue-100 p-10 text-center text-xs text-slate-400">
+              Tidak ada pengingat pada kategori ini. Atur tanggal STNK / target servis di menu Garasi Mobil atau tambahkan Pengingat Kustom.
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              ${filtered.map(r => {
+                const badgeStyle = r.status === 'OVERDUE'
+                  ? 'bg-rose-100 text-rose-700 border-rose-200'
+                  : r.status === 'SOON' ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-emerald-100 text-emerald-700 border-emerald-200';
+                const borderLeft = r.status === 'OVERDUE' ? 'border-l-rose-500' : r.status === 'SOON' ? 'border-l-amber-500' : 'border-l-emerald-500';
+                return `
+                  <div class="bg-white rounded-2xl p-4 border border-slate-200 border-l-4 ${borderLeft} shadow-xs flex flex-col justify-between gap-3">
+                    <div>
+                      <div class="flex items-start justify-between gap-2">
+                        <div>
+                          <h4 class="font-bold text-blue-950 text-sm">${escapeHtml(r.title)}</h4>
+                          <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(r.car.brand)} ${escapeHtml(r.car.model)}</p>
+                        </div>
+                        <span class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ${badgeStyle}">${escapeHtml(r.statusLabel)}</span>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-1.5 mt-2.5">${r.plateBadge}</div>
+                      <div class="mt-3 text-xs text-slate-600 space-y-1">
+                        ${r.dueDate ? `<p>Jatuh Tempo: <strong>${formatDateID(r.dueDate)}</strong></p>` : ''}
+                        ${r.dueKm ? `<p>Target Odometer: <strong>${formatNumber(r.dueKm)} km</strong> (Saat ini: ${formatNumber(r.car.odometer)} km)</p>` : ''}
+                        ${r.notes ? `<p class="text-slate-500 italic">"${escapeHtml(r.notes)}"</p>` : ''}
+                      </div>
+                    </div>
+                    <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        ${r.actionType === 'TAX' ? `<button onclick="openTaxForm(null, { carId: '${r.carId}', category: '${escapeHtml(r.prefillCategory || '')}', plateUsed: '${escapeHtml(r.prefillPlate || '')}', notes: 'Pembayaran ${escapeHtml(r.prefillCategory || '')}' })" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">🧾 Catat Pembayaran</button>` : ''}
+                        ${r.actionType === 'SERVICE' ? `<button onclick="openServiceForm(null, { carId: '${r.carId}', odometer: ${Number(r.car.odometer || 0)}, nextKm: ${Number(r.car.odometer || 0) + 10000}, nextDate: '${getDateOffset(180)}' })" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">🔧 Catat Servis</button>` : ''}
+                        ${r.actionType === 'CUSTOM' ? `
+                          <button onclick="markCustomReminderDone('${r.customId}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">✓ Selesai</button>
+                          <button onclick="extendCustomReminder('${r.customId}')" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold">+1 Thn / +10k KM</button>
+                          <button onclick="deleteEntity('CustomReminders','${r.customId}','pengingat')" class="px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold">Hapus</button>
+                        ` : ''}
+                      </div>
+                      ${r.dueDate ? `<button onclick="exportSingleReminderICS('${escapeHtml(r.title)}', '${escapeHtml(r.car.plate)}', '${r.dueDate}')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">📅 .ics</button>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function openCustomReminderModal() {
+      const cars = state.data.cars || [];
+      const defaultCarId = (state.fleetCarFilter && state.fleetCarFilter !== 'ALL') ? state.fleetCarFilter : (cars[0]?.id || '');
+      openModal('Tambah Pengingat Kustom Kendaraan', `
+        <form onsubmit="saveCustomReminderForm(event)" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-blue-950 mb-1">Kendaraan *</label>
+            <select id="cr-car" required class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600">
+              ${cars.map(c => `<option value="${c.id}" ${c.id === defaultCarId ? 'selected' : ''}>${escapeHtml(c.plate)} - ${escapeHtml(c.brand)} ${escapeHtml(c.model)}</option>`).join('')}
+            </select>
+          </div>
+          <div><label class="block text-xs font-bold text-blue-950 mb-1">Judul Pengingat *</label><input id="cr-title" required placeholder="Contoh: Uji Emisi Tahunan / Ganti Oli Gardan" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Target Tanggal</label><input id="cr-date" type="date" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+            <div><label class="block text-xs font-bold text-blue-950 mb-1">Target Odometer (km)</label><input id="cr-km" type="number" min="0" placeholder="Opsional" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+          </div>
+          <div><label class="block text-xs font-bold text-blue-950 mb-1">Catatan</label><input id="cr-notes" placeholder="Catatan tambahan..." class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm outline-none focus:border-blue-600" /></div>
+          <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+            <button type="button" onclick="closeModal()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold">Batal</button>
+            <button type="submit" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">Simpan Pengingat</button>
+          </div>
+        </form>
+      `);
+    }
+
+    async function saveCustomReminderForm(e) {
+      e.preventDefault();
+      const kmVal = document.getElementById('cr-km')?.value;
+      const record = {
+        carId: document.getElementById('cr-car').value,
+        title: document.getElementById('cr-title').value.trim(),
+        dueDate: document.getElementById('cr-date').value || '',
+        dueKm: kmVal ? Number(kmVal) : '',
+        notes: document.getElementById('cr-notes').value.trim(),
+        done: false
+      };
+      const res = await apiCall('saveRecord', { entity: 'CustomReminders', record });
+      showToast(res.message, res.ok ? 'success' : 'error');
+      if (res.ok) { closeModal(); await refreshAllData(); renderApp(); }
+    }
+
+    async function markCustomReminderDone(id) {
+      const cr = (state.data.customReminders || []).find(x => x.id === id);
+      if (!cr) return;
+      const res = await apiCall('saveRecord', { entity: 'CustomReminders', record: { ...cr, done: true } });
+      showToast(res.ok ? 'Pengingat ditandai selesai.' : res.message, res.ok ? 'success' : 'error');
+      if (res.ok) { await refreshAllData(); renderApp(); }
+    }
+
+    async function extendCustomReminder(id) {
+      const cr = (state.data.customReminders || []).find(x => x.id === id);
+      if (!cr) return;
+      let nextDate = cr.dueDate || '';
+      if (nextDate) {
+        const p = String(nextDate).split('-');
+        if (p.length === 3) {
+          const d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+          d.setFullYear(d.getFullYear() + 1);
+          nextDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+      }
+      const nextKm = cr.dueKm ? Number(cr.dueKm) + 10000 : '';
+      const res = await apiCall('saveRecord', { entity: 'CustomReminders', record: { ...cr, dueDate: nextDate, dueKm: nextKm } });
+      showToast(res.ok ? 'Pengingat diperpanjang (+1 Tahun / +10.000 KM).' : res.message, res.ok ? 'success' : 'error');
+      if (res.ok) { await refreshAllData(); renderApp(); }
     }
 
     /****************************************************************************
