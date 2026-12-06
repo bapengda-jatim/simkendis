@@ -10,8 +10,10 @@
   <meta name="apple-mobile-web-app-title" content="SIMKENDIS" />
   <title>SIMKENDIS - Bapengda Jatim | Sistem Kendaraan Dinas</title>
 
-  <!-- Inline SVG App Icon & PWA Manifest -->
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='48' fill='%23031d49' stroke='%230284c7' stroke-width='4'/%3E%3Ctext x='50' y='58' text-anchor='middle' font-family='Arial,sans-serif' font-weight='900' font-size='32' fill='%23ffffff'%3ESK%3C/text%3E%3C/svg%3E" />
+  <!-- App Favicon, Apple Touch Icon & PWA Manifest -->
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
   <link rel="manifest" href="./manifest.json" id="pwa-manifest-link" />
 
   <!-- Google Fonts: Plus Jakarta Sans -->
@@ -1125,12 +1127,6 @@
       const isGhPages = window.location.hostname.endsWith('github.io');
       if (info.permissionDenied || state.firestorePermissionError) {
         return { label: 'Firestore Rules Perlu Dipublikasikan', isLive: false, isPermissionError: true };
-      }
-      if (fbLive && gasReady) {
-        return { label: 'Firebase Live + Sheets/Drive', isLive: true };
-      }
-      if (fbLive && isGhPages) {
-        return { label: 'GitHub Pages + Firebase Live', isLive: true };
       }
       if (fbLive) {
         return { label: 'Firebase Firestore Live', isLive: true };
@@ -3043,12 +3039,11 @@ function handleRestoreFromDrive_(payload) {
 
     // ==================== PWA MANIFEST & SERVICE WORKER SNIPPETS ====================
     function getPWAManifestSnippet() {
-      const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><circle cx="256" cy="256" r="248" fill="#031d49" stroke="#0284c7" stroke-width="16"/><circle cx="256" cy="256" r="185" fill="none" stroke="#d8f3ff" stroke-width="6"/><text x="256" y="285" text-anchor="middle" font-family="Georgia,serif" font-weight="900" font-size="135" fill="#ffffff">SK</text></svg>`;
-      const iconDataUri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg);
       return JSON.stringify({
         name: "SIMKENDIS - Bapengda Provinsi Jawa Timur",
         short_name: "SIMKENDIS",
         description: "Sistem Manajemen Kendaraan Dinas Badan Penghubung Daerah Provinsi Jawa Timur",
+        id: "./index.html",
         start_url: "./index.html",
         scope: "./",
         display: "standalone",
@@ -3058,15 +3053,21 @@ function handleRestoreFromDrive_(payload) {
         lang: "id-ID",
         icons: [
           {
-            src: iconDataUri,
-            sizes: "192x192",
+            src: "./icon.svg",
+            sizes: "any",
             type: "image/svg+xml",
+            purpose: "any"
+          },
+          {
+            src: "./icon-192.png",
+            sizes: "192x192",
+            type: "image/png",
             purpose: "any maskable"
           },
           {
-            src: iconDataUri,
+            src: "./icon-512.png",
             sizes: "512x512",
-            type: "image/svg+xml",
+            type: "image/png",
             purpose: "any maskable"
           }
         ]
@@ -3079,11 +3080,14 @@ function handleRestoreFromDrive_(payload) {
  * Mendukung GitHub Pages Static Hosting + Caching Aset & Mode Offline Ringan
  * ============================================================================ */
 
-const CACHE_NAME = 'simkendis-bapengda-v3';
+const CACHE_NAME = 'simkendis-bapengda-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './manifest.json'
+  './manifest.json',
+  './icon.svg',
+  './icon-192.png',
+  './icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -7556,11 +7560,11 @@ self.addEventListener('fetch', (event) => {
             </div>
           </div>
 
-          <!-- Berkas PWA (manifest.json & sw.js) -->
+          <!-- Berkas PWA (manifest.json, sw.js & Ikon) -->
           <div class="bg-white rounded-2xl border border-blue-100 shadow-xs p-5 sm:p-6 space-y-4">
             <div>
-              <h3 class="text-base font-extrabold text-blue-950">Progressive Web App (PWA: <code>manifest.json</code> &amp; <code>sw.js</code>)</h3>
-              <p class="text-xs text-slate-500">Unduh berkas <code>manifest.json</code> dan <code>sw.js</code> lalu unggah sejajar dengan <code>index.html</code> di GitHub Pages agar aplikasi dapat diinstal di HP/Desktop.</p>
+              <h3 class="text-base font-extrabold text-blue-950">Progressive Web App (PWA: <code>manifest.json</code>, <code>sw.js</code> &amp; Ikon Aplikasi)</h3>
+              <p class="text-xs text-slate-500">Unggah <code>manifest.json</code>, <code>sw.js</code>, <code>icon.svg</code>, <code>icon-192.png</code>, dan <code>icon-512.png</code> sejajar dengan <code>index.html</code> di GitHub Pages agar aplikasi dapat diinstal di HP/Desktop dengan ikon resmi Bapengda.</p>
             </div>
             <div class="flex flex-wrap gap-2.5">
               <button type="button" onclick="downloadPlainTextFile('manifest.json', getPWAManifestSnippet(), 'application/manifest+json;charset=utf-8')" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs">
