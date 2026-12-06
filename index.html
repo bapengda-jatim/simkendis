@@ -4380,7 +4380,7 @@ self.addEventListener('fetch', (event) => {
       ];
 
       const pimpinanMenus = [
-        { id: 'dashboard', label: 'Dashboard Pimpinan', short: 'Dashboard', icon: '🏛️' },
+        { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: '🏛️' },
         { id: 'pimpinan_assignments', label: 'Data Penugasan', short: 'Penugasan', icon: '📋' },
         { id: 'pimpinan_profile', label: 'Profil Saya', short: 'Profil', icon: '👤' }
       ];
@@ -8005,20 +8005,12 @@ self.addEventListener('fetch', (event) => {
             <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
               <div class="space-y-2">
                 <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/30 text-amber-200 text-[11px] font-bold uppercase tracking-wider">
-                  Panel Pimpinan &bull; Monitoring Penugasan
+                  Panel Pimpinan
                 </span>
                 <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Selamat Datang, ${escapeHtml(u.name)}</h2>
                 <p class="text-xs sm:text-sm text-blue-100/90 max-w-2xl">
-                  Pantau profil akun Anda serta daftar penugasan kendaraan dinas yang sedang berstatus <strong>Standby</strong> dan <strong>Bertugas</strong> secara real-time.
+                  Pantau daftar penugasan kendaraan dinas yang sedang berstatus <strong>Standby</strong> dan <strong>Bertugas</strong> secara real-time.
                 </p>
-              </div>
-              <div class="flex flex-wrap gap-2.5 shrink-0">
-                <button onclick="navigate('pimpinan_assignments')" class="px-4 py-2.5 rounded-xl bg-white text-blue-950 hover:bg-blue-50 text-xs font-extrabold transition shadow-sm">
-                  Lihat Data Penugasan
-                </button>
-                <button onclick="navigate('pimpinan_profile')" class="px-4 py-2.5 rounded-xl bg-blue-800/80 hover:bg-blue-700 border border-blue-500/40 text-white text-xs font-bold transition">
-                  Edit Profil Saya
-                </button>
               </div>
             </div>
           </div>
