@@ -3,11 +3,14 @@
  * Mendukung GitHub Pages Static Hosting + Caching Aset & Mode Offline Ringan
  * ============================================================================ */
 
-const CACHE_NAME = 'simkendis-bapengda-v3';
+const CACHE_NAME = 'simkendis-bapengda-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './manifest.json'
+  './manifest.json',
+  './icon.svg',
+  './icon-192.png',
+  './icon-512.png'
 ];
 
 // Install: simpan berkas inti aplikasi ke cache
